@@ -7,7 +7,6 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,10 +16,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -31,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Row
 import androidx.compose.ui.Alignment
@@ -39,7 +38,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.glance.appwidget.GlanceAppWidgetManager
@@ -55,7 +53,7 @@ import org.onebusaway.pocket.ui.theme.PocketTheme
 import org.onebusaway.pocket.ui.theme.pocketColors
 
 /**
- * Choosing the stop a widget shows, from My Stops: when the widget is
+ * Choosing the stops a widget shows, from My Stops: when the widget is
  * reconfigured (or added, on launchers that ask). Unchosen, a widget shows
  * the first saved stop.
  */
@@ -74,22 +72,39 @@ class ChooseStopActivity : ComponentActivity() {
             finish()
             return
         }
-        val chosen = WidgetData.chosenStop(this, appWidgetId)
+        val chosen = WidgetData.chosenStops(this, appWidgetId)
         setContent {
             PocketTheme {
                 val scope = rememberCoroutineScope()
                 var choices by remember { mutableStateOf<List<Choice>?>(null) }
-                LaunchedEffect(Unit) { choices = loadChoices() }
-                fun finishWith(stopId: String?) {
+                var selection by rememberSaveable { mutableStateOf<ArrayList<String>?>(null) }
+                var saving by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) {
+                    val loaded = loadChoices()
+                    if (selection == null) {
+                        selection = ArrayList(loaded.map { it.id }.filter { it in chosen }.ifEmpty {
+                            loaded.take(1).map { it.id }
+                        })
+                    }
+                    choices = loaded
+                }
+                fun finishWith(stopIds: Set<String>) {
+                    if (saving) return
+                    saving = true
                     scope.launch {
-                        WidgetData.choose(this@ChooseStopActivity, appWidgetId, stopId)
+                        WidgetData.choose(this@ChooseStopActivity, appWidgetId, stopIds)
                         val glanceId = GlanceAppWidgetManager(this@ChooseStopActivity).getGlanceIdBy(appWidgetId)
                         StopWidget.refresh(this@ChooseStopActivity, glanceId)
                         setResult(Activity.RESULT_OK, result)
                         finish()
                     }
                 }
-                ChooseStopScreen(choices, chosen, onChoose = ::finishWith, onDone = { finishWith(chosen) })
+                val selected = selection.orEmpty().toSet()
+                ChooseStopScreen(
+                    choices, selected, saving,
+                    onToggle = { id -> selection = ArrayList(if (id in selected) selected - id else selected + id) },
+                    onDone = { finishWith(selected) }, onCancel = ::finish,
+                )
             }
         }
     }
@@ -108,39 +123,36 @@ class ChooseStopActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun ChooseStopScreen(choices: List<Choice>?, chosen: String?, onChoose: (String) -> Unit, onDone: () -> Unit) {
+    private fun ChooseStopScreen(
+        choices: List<Choice>?, chosen: Set<String>, saving: Boolean,
+        onToggle: (String) -> Unit, onDone: () -> Unit, onCancel: () -> Unit,
+    ) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(
                 Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    stringResource(R.string.widget_choose_stop),
+                    stringResource(R.string.my_stops),
                     style = MaterialTheme.typography.headlineSmall,
                     modifier = Modifier.padding(horizontal = 16.dp).semantics { heading() },
                 )
                 Text(
-                    stringResource(R.string.widget_choose_stop_detail),
+                    stringResource(R.string.widget_choose_stops_detail),
                     color = pocketColors.secondaryText,
                     modifier = Modifier.padding(horizontal = 16.dp),
                 )
                 when {
                     choices == null -> {}
-                    choices.isEmpty() -> {
-                        Text(stringResource(R.string.widget_no_saved_stops), modifier = Modifier.padding(16.dp))
-                        PrimaryButton(onClick = onDone, modifier = Modifier.padding(horizontal = 16.dp).testTag("widget-done")) {
-                            Text(stringResource(R.string.done))
-                        }
-                    }
+                    choices.isEmpty() -> Text(stringResource(R.string.widget_no_saved_stops), modifier = Modifier.padding(16.dp))
                     else -> choices.forEachIndexed { index, choice ->
                         if (index > 0) HorizontalDivider(Modifier.padding(start = 16.dp))
-                        val isChosen = choice.id == chosen || (chosen == null && index == 0)
+                        val isChosen = choice.id in chosen
                         Row(
                             Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 56.dp)
-                                .clickable(role = Role.Button) { onChoose(choice.id) }
-                                .semantics(mergeDescendants = true) { selected = isChosen }
+                                .toggleable(value = isChosen, enabled = !saving, role = Role.Checkbox) { onToggle(choice.id) }
                                 .testTag("widget-stop-${choice.id}")
                                 .padding(horizontal = 16.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -149,14 +161,20 @@ class ChooseStopActivity : ComponentActivity() {
                                 Text(choice.name, style = MaterialTheme.typography.titleMedium)
                                 Text(choice.meta, style = MaterialTheme.typography.bodySmall, color = pocketColors.secondaryText)
                             }
-                            if (isChosen) Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Checkbox(checked = isChosen, onCheckedChange = null, enabled = !saving)
                         }
                     }
                 }
-                if (!choices.isNullOrEmpty()) {
-                    TextButton(onClick = onDone, modifier = Modifier.padding(horizontal = 8.dp).heightIn(min = 48.dp)) {
-                        Text(stringResource(R.string.cancel))
+                if (choices != null) {
+                    PrimaryButton(
+                        onClick = onDone, enabled = !saving && (choices.isEmpty() || choices.any { it.id in chosen }),
+                        modifier = Modifier.padding(horizontal = 16.dp).testTag("widget-done"),
+                    ) {
+                        Text(stringResource(R.string.done))
                     }
+                }
+                TextButton(onClick = onCancel, enabled = !saving, modifier = Modifier.padding(horizontal = 8.dp).heightIn(min = 48.dp)) {
+                    Text(stringResource(R.string.cancel))
                 }
             }
         }

@@ -342,6 +342,7 @@
     <string name="widget_choose_stop">Choose Stop</string>
     <!-- Choosing the widget's stop: what it does. -->
     <string name="widget_choose_stop_detail">Choose which saved stop the widget shows.</string>
+    <string name="widget_choose_stops_detail" translatable="false">Choose one or more saved stops for this widget.</string>
     <!-- Closes a screen, keeping what's there. -->
     <string name="done">Done</string>
 </resources>

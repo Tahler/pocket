@@ -35,30 +35,30 @@ object WidgetData {
                 ResourceStrings(context),
                 RiderFormats.device(context),
             )
-            return timeline.content(chosenStop(context, appWidgetId), now)
+            return timeline.content(chosenStops(context, appWidgetId), now)
         } finally {
             pocket?.close()
         }
     }
 
-    // The stop each widget shows, chosen in ChooseStopActivity.
+    // Each widget has its own selection. Preserve existing single-stop choices.
 
-    fun chosenStop(context: Context, appWidgetId: Int): String? =
-        choices(context).getString(key(appWidgetId), null)
+    fun chosenStops(context: Context, appWidgetId: Int): Set<String> = choices(context).let { prefs ->
+        prefs.getStringSet("stops.$appWidgetId", null)?.toSet()
+            ?: setOfNotNull(prefs.getString("stop.$appWidgetId", null))
+    }
 
-    fun choose(context: Context, appWidgetId: Int, stopId: String?) {
-        choices(context).edit().apply {
-            if (stopId == null) remove(key(appWidgetId)) else putString(key(appWidgetId), stopId)
-        }.apply()
+    fun choose(context: Context, appWidgetId: Int, stopIds: Set<String>) {
+        choices(context).edit().remove("stop.$appWidgetId").putStringSet("stops.$appWidgetId", stopIds).apply()
     }
 
     fun forget(context: Context, appWidgetIds: IntArray) {
-        choices(context).edit().apply { appWidgetIds.forEach { remove(key(it)) } }.apply()
+        choices(context).edit().apply {
+            appWidgetIds.forEach { remove("stop.$it").remove("stops.$it") }
+        }.apply()
     }
 
     private fun choices(context: Context) = context.getSharedPreferences(CHOICES, Context.MODE_PRIVATE)
-
-    private fun key(appWidgetId: Int) = "stop.$appWidgetId"
 
     /** The SharedPreferences files `PocketApplication` keeps saved stops in, and the widgets' choices. */
     const val SAVED_STOPS = "saved-stops"

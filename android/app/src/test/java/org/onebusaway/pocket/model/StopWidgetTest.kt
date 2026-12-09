@@ -20,32 +20,54 @@ class StopWidgetTest {
         StopWidgetTimeline(service, saved, XmlStrings, RiderFormats.US, SEATTLE)
 
     @Test fun withNoScheduleItAsksToSetUp() = runTest {
-        assertEquals(StopWidgetContent.NotSetUp, timeline(null, listOf("431")).content(null, now))
-        assertEquals(StopWidgetContent.NotSetUp, timeline(FakePocketService(listOf(pike)), listOf("431")).content(null, now))
+        assertEquals(StopWidgetContent.NotSetUp, timeline(null, listOf("431")).content(emptySet(), now))
+        assertEquals(StopWidgetContent.NotSetUp, timeline(FakePocketService(listOf(pike)), listOf("431")).content(emptySet(), now))
     }
 
     @Test fun withNoSavedStopsItAsksToSaveOne() = runTest {
         val service = FakePocketService(listOf(pike), setUp = true)
-        assertEquals(StopWidgetContent.NoSavedStops, timeline(service, emptyList()).content(null, now))
+        assertEquals(StopWidgetContent.NoSavedStops, timeline(service, emptyList()).content(emptySet(), now))
     }
 
     @Test fun showsTheChosenStopWhileItsSavedElseTheFirst() = runTest {
         val service = FakePocketService(listOf(pike, fourth), setUp = true)
-        val chosen = timeline(service, listOf("431", "1108")).content("1108", now) as StopWidgetContent.Board
+        val chosen = timeline(service, listOf("431", "1108")).content(setOf("1108"), now) as StopWidgetContent.Board
         assertEquals("1108", chosen.board.stopId)
         assertEquals("Pike St & 4th Ave", chosen.board.title)
         // Unsaved since: the first saved stop.
-        val first = timeline(service, listOf("431")).content("1108", now) as StopWidgetContent.Board
+        val first = timeline(service, listOf("431")).content(setOf("1108"), now) as StopWidgetContent.Board
         assertEquals("431", first.board.stopId)
-        val unchosen = timeline(service, listOf("1108", "431")).content(null, now) as StopWidgetContent.Board
+        val unchosen = timeline(service, listOf("1108", "431")).content(emptySet(), now) as StopWidgetContent.Board
         assertEquals("1108", unchosen.board.stopId)
+    }
+
+    @Test fun groupsOppositeDirectionsByNameAndSortsByActualDepartureTime() = runTest {
+        val north = stop("575", pike.name, direction = "N")
+        val empty = stop("900", "Empty stop")
+        val service = FakePocketService(listOf(pike, north, fourth, empty), setUp = true)
+        service.arrivals["431"] = listOf(
+            item(headsign = "South", scheduled = EVENING + 60, predicted = EVENING + 300),
+            item(headsign = "Gone", scheduled = EVENING - 120),
+        )
+        service.arrivals["575"] = listOf(item(headsign = "North", scheduled = EVENING + 240))
+        service.arrivals["1108"] = listOf(item(scheduled = EVENING + 120))
+        val saved = listOf("431", "575", "1108", "900", "missing")
+        val board = timeline(service, saved).content(saved.toSet() + "unsaved", now) as StopWidgetContent.Grouped
+
+        assertEquals(listOf(saved), service.multiArrivalCalls)
+        assertEquals(listOf(fourth.name, pike.name, empty.name), board.groups.map { it.title })
+        val departures = board.groups[1].departures
+        assertEquals(listOf("North", "South"), departures.map { it.row.headsign })
+        assertEquals(listOf("575", "431"), departures.map { it.stopId })
+        assertEquals(listOf("4 min", "5 min"), departures.map { it.row.minutes })
+        assertTrue(board.groups.last().departures.isEmpty())
     }
 
     @Test fun aFailedReadIsUnavailableAndStillLinksToTheStop() = runTest {
         val service = FakePocketService(listOf(pike), setUp = true)
         service.isSetUp = true
         service.failure = PocketException.Storage("disk full")
-        val content = timeline(service, listOf("431")).content(null, now)
+        val content = timeline(service, listOf("431")).content(emptySet(), now)
         // isSetUp isn't scripted to fail, arrivals is.
         assertEquals(StopWidgetContent.Unavailable("431"), content)
         assertEquals("obapocket://stop?id=431", content.link)
@@ -53,19 +75,19 @@ class StopWidgetTest {
 
     @Test fun byDefaultASavedStopThatLeftTheScheduleGivesWayToTheNext() = runTest {
         val service = FakePocketService(listOf(pike, fourth), setUp = true)
-        val content = timeline(service, listOf("999", "1108", "431")).content(null, now) as StopWidgetContent.Board
+        val content = timeline(service, listOf("999", "1108", "431")).content(emptySet(), now) as StopWidgetContent.Board
         assertEquals("1108", content.board.stopId)
         // The rest asked for only once the first proved gone.
         assertEquals(listOf(listOf("999"), listOf("1108", "431")), service.multiArrivalCalls)
         service.multiArrivalCalls.clear()
-        timeline(service, listOf("1108", "431")).content(null, now)
+        timeline(service, listOf("1108", "431")).content(emptySet(), now)
         assertEquals(listOf(listOf("1108")), service.multiArrivalCalls)
     }
 
     @Test fun aFailureAfterTheFirstSavedStopProvedGoneIsAboutTheNext() = runTest {
         val service = FakePocketService(listOf(pike, fourth), setUp = true)
         service.failingStops += "1108"
-        val content = timeline(service, listOf("999", "1108", "431")).content(null, now)
+        val content = timeline(service, listOf("999", "1108", "431")).content(emptySet(), now)
         assertEquals(StopWidgetContent.Unavailable("1108"), content)
         assertEquals("obapocket://stop?id=1108", content.link)
     }
@@ -74,17 +96,17 @@ class StopWidgetTest {
         // Gone for good, not a passing problem. A tap opens the app, not
         // a stop the map can't show.
         val service = FakePocketService(listOf(pike), setUp = true)
-        val content = timeline(service, listOf("431", "999")).content("999", now)
+        val content = timeline(service, listOf("431", "999")).content(setOf("999"), now)
         assertEquals(StopWidgetContent.Gone("999"), content)
         assertNull(content.link)
         // Every saved stop gone: the first of them.
-        assertEquals(StopWidgetContent.Gone("998"), timeline(service, listOf("998", "999")).content(null, now))
+        assertEquals(StopWidgetContent.Gone("998"), timeline(service, listOf("998", "999")).content(emptySet(), now))
     }
 
     @Test fun boardHasLiveStatusTimeAndALink() = runTest {
         val service = FakePocketService(listOf(pike), setUp = true)
         service.arrivals["431"] = listOf(item(scheduled = EVENING + 240, predicted = EVENING + 240, minutes = 4, status = ArrivalStatus.OnTime))
-        val content = timeline(service, listOf("431")).content(null, now) as StopWidgetContent.Board
+        val content = timeline(service, listOf("431")).content(emptySet(), now) as StopWidgetContent.Board
         assertTrue(content.board.isLive)
         assertEquals(formatter.time(EVENING), content.board.asOf)
         assertEquals("As of ${formatter.time(EVENING)}", content.board.status)
@@ -92,7 +114,7 @@ class StopWidgetTest {
         assertEquals("obapocket://stop?id=431", content.link)
 
         service.realtime = RealtimeStatus.Unavailable(RealtimeProblem.Offline)
-        val scheduled = timeline(service, listOf("431")).content(null, now) as StopWidgetContent.Board
+        val scheduled = timeline(service, listOf("431")).content(emptySet(), now) as StopWidgetContent.Board
         assertFalse(scheduled.board.isLive)
         // The timetable's minutes can be minutes off the app's live ones:
         // the widget says so, as My Stops does.
@@ -101,7 +123,7 @@ class StopWidgetTest {
 
     @Test fun noBusesIsABoardWithNoRows() = runTest {
         val service = FakePocketService(listOf(pike), setUp = true)
-        val content = timeline(service, listOf("431")).content(null, now) as StopWidgetContent.Board
+        val content = timeline(service, listOf("431")).content(emptySet(), now) as StopWidgetContent.Board
         assertTrue(content.board.rows.isEmpty())
         assertNull(content.board.split())
     }

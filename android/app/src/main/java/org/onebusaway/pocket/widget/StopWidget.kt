@@ -36,6 +36,7 @@ import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.appWidgetBackground
 import androidx.glance.appwidget.cornerRadius
+import androidx.glance.appwidget.lazy.LazyColumn
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
 import androidx.glance.color.ColorProvider
@@ -62,6 +63,7 @@ import org.onebusaway.pocket.R
 import org.onebusaway.pocket.model.ArrivalRow
 import org.onebusaway.pocket.model.ArrivalTone
 import org.onebusaway.pocket.model.ArrivalWindow
+import org.onebusaway.pocket.model.PocketLink
 import org.onebusaway.pocket.model.ResourceStrings
 import org.onebusaway.pocket.model.StopWidgetBoard
 import org.onebusaway.pocket.model.StopWidgetContent
@@ -169,6 +171,7 @@ fun StopWidgetView(content: StopWidgetContent) {
         val wide = LocalSize.current.width >= StopWidget.MEDIUM.width
         when (content) {
             is StopWidgetContent.Board -> if (wide) MediumBoard(content.board) else SmallBoard(content.board)
+            is StopWidgetContent.Grouped -> GroupedBoard(content)
             StopWidgetContent.NotSetUp -> WidgetMessage(context.getString(R.string.widget_not_set_up))
             StopWidgetContent.NoSavedStops -> WidgetMessage(context.getString(R.string.widget_no_saved_stops))
             is StopWidgetContent.Unavailable -> WidgetMessage(context.getString(R.string.my_stops_failed))
@@ -264,26 +267,65 @@ private fun MediumBoard(board: StopWidgetBoard) {
         }
         val tall = isTall()
         board.rows.take(if (large) (if (tall) 3 else 2) else 4).forEach { row ->
-            Row(
-                GlanceModifier.fillMaxWidth().padding(vertical = if (tall) 5.dp else 1.dp).semantics { contentDescription = row.accessibilityLabel },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                RouteBadge(row)
-                Spacer(GlanceModifier.width(8.dp))
-                Text(
-                    row.headsign,
-                    style = TextStyle(
-                        fontSize = 13.sp,
-                        color = if (row.isCanceled) secondary else primary,
-                        textDecoration = if (row.isCanceled) TextDecoration.LineThrough else TextDecoration.None,
-                    ),
-                    maxLines = 1,
-                    modifier = GlanceModifier.defaultWeight(),
-                )
-                Spacer(GlanceModifier.width(4.dp))
-                Minutes(row, 15.sp, 11.sp)
+            DepartureRow(row, GlanceModifier.padding(vertical = if (tall) 5.dp else 1.dp))
+        }
+    }
+}
+
+/** Keep the refresh timestamp visible while scrolling through departures. */
+@Composable
+private fun GroupedBoard(board: StopWidgetContent.Grouped) {
+    val context = LocalContext.current
+    val compact = LocalSize.current.width < StopWidget.MEDIUM.width
+    fun openStop(stopId: String) = actionStartActivity(
+        Intent(Intent.ACTION_VIEW, PocketLink.stop(stopId).toUri(), context, MainActivity::class.java),
+    )
+    Column(GlanceModifier.fillMaxSize()) {
+        LazyColumn(GlanceModifier.fillMaxWidth().defaultWeight()) {
+            board.groups.forEach { group ->
+                item {
+                    Box(GlanceModifier.fillMaxWidth().clickable(openStop(group.stopId)).padding(vertical = 3.dp)) {
+                        StopTitle(group.title, if (compact) 12.sp else 14.sp)
+                    }
+                }
+                if (group.departures.isEmpty()) {
+                    item { Text(noBuses(), style = TextStyle(fontSize = 12.sp, color = secondary), maxLines = 2) }
+                }
+                group.departures.forEach { departure ->
+                    item {
+                        DepartureRow(
+                            departure.row,
+                            GlanceModifier.clickable(openStop(departure.stopId)).padding(vertical = 2.dp),
+                            compact,
+                        )
+                    }
+                }
             }
         }
+        Text(board.status, style = TextStyle(fontSize = 10.sp, color = secondary), maxLines = if (compact) 2 else 1)
+    }
+}
+
+@Composable
+private fun DepartureRow(row: ArrivalRow, modifier: GlanceModifier, compact: Boolean = false) {
+    Row(
+        modifier.fillMaxWidth().semantics { contentDescription = row.accessibilityLabel },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RouteBadge(row)
+        Spacer(GlanceModifier.width(if (compact) 3.dp else 8.dp))
+        Text(
+            row.headsign,
+            style = TextStyle(
+                fontSize = if (compact) 11.sp else 13.sp,
+                color = if (row.isCanceled) secondary else primary,
+                textDecoration = if (row.isCanceled) TextDecoration.LineThrough else TextDecoration.None,
+            ),
+            maxLines = if (compact) 2 else 1,
+            modifier = GlanceModifier.defaultWeight(),
+        )
+        Spacer(GlanceModifier.width(if (compact) 2.dp else 4.dp))
+        Minutes(row, if (compact) 12.sp else 15.sp, if (compact) 9.sp else 11.sp)
     }
 }
 

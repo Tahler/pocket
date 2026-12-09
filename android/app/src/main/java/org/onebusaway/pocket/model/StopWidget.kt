@@ -8,6 +8,7 @@ import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
 import org.onebusaway.pocket.R
 import org.onebusaway.pocket.core.ArrivalItem
+import org.onebusaway.pocket.core.ArrivalStatus
 import org.onebusaway.pocket.core.RealtimeStatus
 import org.onebusaway.pocket.core.arrivalCountedFrom
 import org.onebusaway.pocket.service.PocketService
@@ -29,6 +30,9 @@ sealed interface StopWidgetContent {
     /** A stop and its next buses (none soon, if `rows` is empty). */
     data class Board(val board: StopWidgetBoard) : StopWidgetContent
 
+    /** Multiple platforms, grouped by their displayed stop name. */
+    data class Grouped(val groups: List<StopWidgetGroup>, val status: String) : StopWidgetContent
+
     /** Where a tap goes: the stop on the map, or (null) just the app. */
     val link: String?
         get() = when (this) {
@@ -36,9 +40,13 @@ sealed interface StopWidgetContent {
             is Unavailable -> PocketLink.stop(stopId)
             // Just the app: the map can't show a stop that's gone (My
             // Stops lists it, with Unsave).
-            NotSetUp, NoSavedStops, is Gone -> null
+            NotSetUp, NoSavedStops, is Gone, is Grouped -> null
         }
 }
+
+data class StopWidgetGroup(val title: String, val stopId: String, val departures: List<StopWidgetDeparture>)
+
+data class StopWidgetDeparture(val stopId: String, val row: ArrivalRow)
 
 /** A stop's next buses, as of one refresh. */
 data class StopWidgetBoard(
@@ -84,43 +92,58 @@ class StopWidgetTimeline(
     private val deviceZone: ZoneId = ZoneId.systemDefault(),
 ) {
     /**
-     * The chosen stop ([chosen]) while it's saved, else the first saved stop
-     * still in the schedule (the rest asked for only if the first has left it).
+     * The chosen stops while they're saved, else the first saved stop still
+     * in the schedule (the rest asked for only if the first has left it).
      */
-    suspend fun content(chosen: String?, now: Instant): StopWidgetContent {
+    suspend fun content(chosen: Set<String>, now: Instant): StopWidgetContent {
         val service = service ?: return StopWidgetContent.NotSetUp
         if (orNull { service.isSetUp() } != true) return StopWidgetContent.NotSetUp
-        val stopIds = chosen?.takeIf { it in savedStopIds }?.let(::listOf) ?: savedStopIds
+        val selected = savedStopIds.filter { it in chosen }
+        val stopIds = selected.ifEmpty { savedStopIds }
         val first = stopIds.firstOrNull() ?: return StopWidgetContent.NoSavedStops
         // Stops no longer in the schedule are left out.
-        suspend fun firstBoard(ids: List<String>) =
-            ids.takeIf { it.isNotEmpty() }?.let { service.arrivals(it, now, ArrivalWindow.MINUTES).firstOrNull() }
+        suspend fun boards(ids: List<String>) =
+            if (ids.isEmpty()) emptyList() else service.arrivals(ids, now, ArrivalWindow.MINUTES)
         // The stop a failure is about: the first, or, once it's known to be
         // gone, the next (a tap opens it; the map can't show a gone stop).
         var asked = first
-        val board = try {
-            firstBoard(listOf(first)) ?: run {
+        val boards = try {
+            if (selected.isNotEmpty()) boards(selected) else boards(listOf(first)).ifEmpty {
                 asked = stopIds.getOrNull(1) ?: first
-                firstBoard(stopIds.drop(1))
+                boards(stopIds.drop(1)).take(1)
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             return StopWidgetContent.Unavailable(asked)
-        } ?: return StopWidgetContent.Gone(first)
-        val stopId = board.stopId
+        }
+        val board = boards.firstOrNull() ?: return StopWidgetContent.Gone(first)
         val status = orNull { service.feedStatus() }
         val formatter = ArrivalFormatter(status?.zone ?: deviceZone, strings, formats)
-        val isLive = board.realtime == RealtimeStatus.Available
+        val isLive = boards.all { it.realtime == RealtimeStatus.Available }
         val asOf = formatter.time(now.epochSecond)
+        val label = strings.get(if (isLive) R.string.widget_as_of else R.string.my_stops_scheduled, asOf)
+        if (boards.size > 1) {
+            val groups = boards.groupBy { it.stopName }.map { (name, stops) ->
+                val sorted = stops.flatMap { stop ->
+                    stop.arrivals.map { stop.stopId to it.counted(now) }
+                }.filter { (_, item) -> item.minutesUntil >= 0 }
+                    .sortedBy { (_, item) -> item.predictedTime ?: item.scheduledTime }
+                val firstComing = sorted.firstOrNull { (_, item) -> item.status != ArrivalStatus.Canceled }?.second
+                val departures = sorted.map { (stopId, item) -> StopWidgetDeparture(stopId, formatter.row(item)) }
+                (firstComing?.let { it.predictedTime ?: it.scheduledTime } ?: Long.MAX_VALUE) to
+                    StopWidgetGroup(name, stops.first().stopId, departures)
+            }.sortedBy { it.first }.map { it.second }
+            return StopWidgetContent.Grouped(groups, label)
+        }
         return StopWidgetContent.Board(
             StopWidgetBoard(
-                stopId = stopId,
+                stopId = board.stopId,
                 title = board.stopName,
                 rows = rows(board.arrivals, now, formatter),
                 isLive = isLive,
                 asOf = asOf,
-                status = strings.get(if (isLive) R.string.widget_as_of else R.string.my_stops_scheduled, asOf),
+                status = label,
             ),
         )
     }
