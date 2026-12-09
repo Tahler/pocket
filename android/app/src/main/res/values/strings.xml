@@ -6,7 +6,7 @@
 -->
 <resources>
     <!-- The launcher's name for the app. -->
-    <string name="app_name" translatable="false">OBA Pocket</string>
+    <string name="app_name" translatable="false">OneGlanceAway</string>
     <string name="app_full_name" translatable="false">OneBusAway Pocket</string>
 
     <!-- Startup -->

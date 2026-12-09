@@ -34,7 +34,7 @@ After that, Gradle works directly from `android/`:
 
 ### Made-up data
 
-`adb shell am start -n org.onebusaway.pocket/.MainActivity --ez demo true` runs the app on a handful of made-up downtown Seattle stops, with a quick fake setup and saved stops kept only in memory. It's useful for screenshots and for trying the UI offline. The UI tests use the same data.
+`adb shell am start -n com.tahler.oneglanceaway/org.onebusaway.pocket.MainActivity --ez demo true` runs the app on a handful of made-up downtown Seattle stops, with a quick fake setup and saved stops kept only in memory. It's useful for screenshots and for trying the UI offline. The UI tests use the same data.
 
 ## How the code is organized
 
@@ -63,7 +63,7 @@ The English strings are in `app/src/main/res/values/strings.xml`, using the iPho
 
 Some strings exist only on Android: the TalkBack action labels (imperative, where iOS has third-person hints; "Show the whole alert" is one), the map credits, "No app on this phone can open the link" and Change Agency's message (which says "phone" where iOS says "iPhone"). These were translated for Android, not by the iPhone app's translators, and are worth a native speaker's review.
 
-"2 minutes ago" and file sizes come from the phone's own formatters (ICU), as on iOS. Their English strings are only for the JVM tests and are marked `translatable="false"`. `res/xml/locales_config.xml` lists the languages for Android's per-app language setting (Settings > Apps > OBA Pocket > Language), so keep it in step with the `values-*` folders. To try a language: `adb shell cmd locale set-app-locales org.onebusaway.pocket --locales ar`.
+"2 minutes ago" and file sizes come from the phone's own formatters (ICU), as on iOS. Their English strings are only for the JVM tests and are marked `translatable="false"`. `res/xml/locales_config.xml` lists the languages for Android's per-app language setting (Settings > Apps > OneGlanceAway > Language), so keep it in step with the `values-*` folders. To try a language: `adb shell cmd locale set-app-locales com.tahler.oneglanceaway --locales ar`.
 
 `./gradlew :app:lintDebug` checks for missing or extra translations and mismatched format arguments. It must pass.
 
@@ -71,4 +71,3 @@ Tests:
 
 - `app/src/test`: JVM unit tests for the models (and the widget's content) against a fake `PocketService`. `LiveCoreTest` also runs the real core on a small GTFS fixture.
 - `app/src/androidTest`: Compose UI tests on the made-up data. They cover the first run through to a saved stop in My Stops, the feed form, Settings (Update Now and Change Agency), and an accessibility pass: every tappable element is at least 48 dp and labeled, every screen has a heading, and each bus is read as one sentence.
-

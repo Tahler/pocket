@@ -10,7 +10,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "org.onebusaway.pocket"
+        applicationId = "com.tahler.oneglanceaway"
         // Keep in step with scripts/build-android.sh's API level.
         minSdk = 26
         targetSdk = 36
