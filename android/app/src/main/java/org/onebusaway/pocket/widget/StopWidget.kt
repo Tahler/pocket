@@ -86,8 +86,7 @@ class StopWidget : GlanceAppWidget() {
         val firstStamp = getAppWidgetState<Preferences>(context, id)[REFRESHED]
         val first = WidgetData.content(context, appWidgetId)
         provideContent {
-            // A running session only recomposes on update: each refresh
-            // stamps the state, and the stop's times are read again.
+            // Both syncs and countdown ticks publish the latest snapshot.
             val stamp = currentState(REFRESHED)
             var content by remember { mutableStateOf(first) }
             LaunchedEffect(stamp) {
@@ -106,6 +105,11 @@ class StopWidget : GlanceAppWidget() {
         }
 
         suspend fun refresh(context: Context, id: GlanceId) {
+            WidgetData.sync(context, GlanceAppWidgetManager(context).getAppWidgetId(id))
+            redraw(context, id)
+        }
+
+        suspend fun redraw(context: Context, id: GlanceId) {
             updateAppWidgetState(context, id) { it[REFRESHED] = System.nanoTime() }
             StopWidget().update(context, id)
         }
@@ -134,6 +138,7 @@ class StopWidgetReceiver : GlanceAppWidgetReceiver() {
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
         super.onDeleted(context, appWidgetIds)
+        appWidgetIds.forEach { WidgetRefresh.countdown(context, it, null) }
         WidgetData.forget(context, appWidgetIds)
     }
 }

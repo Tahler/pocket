@@ -10,6 +10,7 @@ import org.onebusaway.pocket.R
 import org.onebusaway.pocket.core.ArrivalItem
 import org.onebusaway.pocket.core.ArrivalStatus
 import org.onebusaway.pocket.core.RealtimeStatus
+import org.onebusaway.pocket.core.StopArrivals
 import org.onebusaway.pocket.core.arrivalCountedFrom
 import org.onebusaway.pocket.service.PocketService
 
@@ -56,15 +57,28 @@ data class StopWidgetBoard(
     val rows: List<ArrivalRow>,
     /** The times include real-time predictions. */
     val isLive: Boolean,
-    /** When the times were fetched ("8:52 PM"): widgets refresh only now and then, so it always says. */
+    /** When this snapshot was fetched ("8:52 PM"), independent of the countdowns. */
     val asOf: String,
-    /**
-     * "As of 8:52 PM", or "Scheduled times · 8:52 PM" without real-time:
-     * the timetable's minutes can be minutes off the app's, so it says so,
-     * as My Stops does.
-     */
+    /** "Synced 8:52 PM", or "Schedule only" without real-time. */
     val status: String,
 )
+
+internal sealed interface WidgetSync {
+    data class Message(val content: StopWidgetContent) : WidgetSync
+    data class Snapshot(val boards: List<StopArrivals>, val zone: ZoneId, val syncedAt: Instant) : WidgetSync {
+        val isLive: Boolean get() = boards.all { it.realtime == RealtimeStatus.Available }
+    }
+}
+
+/** A failed realtime sync must not overwrite the last successful predictions or their timestamp. */
+internal fun WidgetSync.retaining(previous: WidgetSync.Snapshot?): WidgetSync = when {
+    previous == null -> this
+    this is WidgetSync.Message && content is StopWidgetContent.Unavailable -> previous
+    this is WidgetSync.Snapshot && previous.isLive && boards.any { it.realtime is RealtimeStatus.Unavailable } -> previous
+    else -> this
+}
+
+internal data class WidgetFrame(val content: StopWidgetContent, val nextChange: Instant? = null)
 
 /**
  * Builds what the widget shows, from the shared schedule (read-only) and
@@ -84,19 +98,19 @@ class StopWidgetTimeline(
      * The chosen stops while they're saved, else the first saved stop still
      * in the schedule (the rest asked for only if the first has left it).
      */
-    suspend fun content(chosen: Set<String>, now: Instant): StopWidgetContent {
-        val service = service ?: return StopWidgetContent.NotSetUp
-        if (orNull { service.isSetUp() } != true) return StopWidgetContent.NotSetUp
+    internal suspend fun sync(chosen: Set<String>, now: Instant, completedAt: () -> Instant = { now }): WidgetSync {
+        val service = service ?: return WidgetSync.Message(StopWidgetContent.NotSetUp)
         val selected = savedStopIds.filter { it in chosen }
         val stopIds = selected.ifEmpty { savedStopIds }
-        val first = stopIds.firstOrNull() ?: return StopWidgetContent.NoSavedStops
         // Stops no longer in the schedule are left out.
         suspend fun boards(ids: List<String>) =
             if (ids.isEmpty()) emptyList() else service.arrivals(ids, now, ArrivalWindow.MINUTES)
         // The stop a failure is about: the first, or, once it's known to be
         // gone, the next (a tap opens it; the map can't show a gone stop).
-        var asked = first
+        var asked = stopIds.firstOrNull()
         val boards = try {
+            if (!service.isSetUp()) return WidgetSync.Message(StopWidgetContent.NotSetUp)
+            val first = asked ?: return WidgetSync.Message(StopWidgetContent.NoSavedStops)
             if (selected.isNotEmpty()) boards(selected) else boards(listOf(first)).ifEmpty {
                 asked = stopIds.getOrNull(1) ?: first
                 boards(stopIds.drop(1)).take(1)
@@ -104,39 +118,65 @@ class StopWidgetTimeline(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            return StopWidgetContent.Unavailable(asked)
+            return WidgetSync.Message(asked?.let { StopWidgetContent.Unavailable(it) } ?: StopWidgetContent.NoSavedStops)
         }
-        val board = boards.firstOrNull() ?: return StopWidgetContent.Gone(first)
+        if (boards.isEmpty()) return WidgetSync.Message(StopWidgetContent.Gone(stopIds.first()))
+        val syncedAt = completedAt()
         val status = orNull { service.feedStatus() }
-        val formatter = ArrivalFormatter(status?.zone ?: deviceZone, strings, formats)
-        val isLive = boards.all { it.realtime == RealtimeStatus.Available }
-        val asOf = formatter.time(now.epochSecond)
-        val label = strings.get(if (isLive) R.string.widget_as_of else R.string.my_stops_scheduled, asOf)
-        if (boards.size > 1) {
-            val groups = boards.groupBy { it.stopName }.map { (name, stops) ->
-                val sorted = stops.flatMap { stop ->
-                    upcoming(stop.arrivals, now).map { stop.stopId to it }
-                }.sortedBy { (_, item) -> item.departureTime }
-                val firstComing = sorted.firstOrNull()?.second
-                val departures = sorted.map { (stopId, item) -> StopWidgetDeparture(stopId, formatter.row(item)) }
-                (firstComing?.departureTime ?: Long.MAX_VALUE) to
-                    StopWidgetGroup(name, stops.first().stopId, departures)
-            }.sortedBy { it.first }.map { it.second }
-            return StopWidgetContent.Grouped(groups, label)
-        }
-        return StopWidgetContent.Board(
-            StopWidgetBoard(
-                stopId = board.stopId,
-                title = board.stopName,
-                rows = rows(board.arrivals, now, formatter),
-                isLive = isLive,
-                asOf = asOf,
-                status = label,
-            ),
-        )
+        return WidgetSync.Snapshot(boards.map { it.copy(alerts = emptyList()) }, status?.zone ?: deviceZone, syncedAt)
     }
 
+    suspend fun content(chosen: Set<String>, now: Instant): StopWidgetContent =
+        render(sync(chosen, now), now, strings, formats).content
+
     companion object {
+        internal fun render(sync: WidgetSync, now: Instant, strings: Strings, formats: RiderFormats): WidgetFrame {
+            if (sync is WidgetSync.Message) return WidgetFrame(sync.content)
+            sync as WidgetSync.Snapshot
+            val boards = sync.boards
+            val formatter = ArrivalFormatter(sync.zone, strings, formats)
+            val asOf = formatter.time(sync.syncedAt.epochSecond)
+            val label = if (sync.isLive) strings.get(R.string.widget_as_of, asOf) else strings.get(R.string.agencies_schedule_only)
+            val upcoming = boards.associate { it.stopId to upcoming(it.arrivals, now) }
+            val nextChange = upcoming.values.asSequence().flatten().minOfOrNull { item ->
+                // Half-minutes round away from zero in the core. For a positive
+                // label, change one second past the tie; at 'now', expire at -30s.
+                val offset = if (item.minutesUntil > 0 && item.status != ArrivalStatus.Skipped) {
+                    31 - 60 * item.minutesUntil
+                } else 30
+                Instant.ofEpochSecond(item.departureTime + offset)
+            }
+            return WidgetFrame(boardContent(boards, upcoming, formatter, sync.isLive, asOf, label), nextChange)
+        }
+
+        private fun boardContent(
+            boards: List<StopArrivals>, upcoming: Map<String, List<ArrivalItem>>, formatter: ArrivalFormatter,
+            isLive: Boolean, asOf: String, label: String,
+        ): StopWidgetContent {
+            if (boards.size > 1) {
+                val groups = boards.groupBy { it.stopName }.map { (name, stops) ->
+                    val sorted = stops.flatMap { stop ->
+                        upcoming.getValue(stop.stopId).map { stop.stopId to it }
+                    }.sortedBy { (_, item) -> item.departureTime }
+                    val firstComing = sorted.firstOrNull()?.second
+                    val departures = sorted.map { (stopId, item) -> StopWidgetDeparture(stopId, formatter.row(item)) }
+                    (firstComing?.departureTime ?: Long.MAX_VALUE) to
+                        StopWidgetGroup(name, stops.first().stopId, departures)
+                }.sortedBy { it.first }.map { it.second }
+                return StopWidgetContent.Grouped(groups, label)
+            }
+            val board = boards.single()
+            return StopWidgetContent.Board(
+                StopWidgetBoard(
+                    stopId = board.stopId,
+                    title = board.stopName,
+                    rows = upcoming.getValue(board.stopId).map(formatter::row),
+                    isLive = isLive,
+                    asOf = asOf,
+                    status = label,
+                ),
+            )
+        }
         private val ArrivalItem.departureTime: Long get() = predictedTime ?: scheduledTime
 
         /** At one physical stop, keep the next two non-canceled departures per route. */

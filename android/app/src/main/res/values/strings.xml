@@ -337,7 +337,7 @@
     <!-- Widget, before the rider saves a stop. Keep “OBA Pocket” (the app’s name) as is. -->
     <string name="widget_no_saved_stops">Save a stop in OBA Pocket to see it here</string>
     <!-- Widget: when its bus times were fetched. The variable is a time, such as 8:52 PM. -->
-    <string name="widget_as_of">As of %1$s</string>
+    <string name="widget_as_of">Synced %1$s</string>
     <!-- Choosing the widget's stop: the screen's title. -->
     <string name="widget_choose_stop">Choose Stop</string>
     <!-- Choosing the widget's stop: what it does. -->

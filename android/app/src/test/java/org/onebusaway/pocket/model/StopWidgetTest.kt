@@ -109,16 +109,56 @@ class StopWidgetTest {
         val content = timeline(service, listOf("431")).content(emptySet(), now) as StopWidgetContent.Board
         assertTrue(content.board.isLive)
         assertEquals(formatter.time(EVENING), content.board.asOf)
-        assertEquals("As of ${formatter.time(EVENING)}", content.board.status)
+        assertEquals("Synced ${formatter.time(EVENING)}", content.board.status)
         assertEquals("4 min", content.board.rows.single().minutes)
         assertEquals("obapocket://stop?id=431", content.link)
 
         service.realtime = RealtimeStatus.Unavailable(RealtimeProblem.Offline)
         val scheduled = timeline(service, listOf("431")).content(emptySet(), now) as StopWidgetContent.Board
         assertFalse(scheduled.board.isLive)
-        // The timetable's minutes can be minutes off the app's live ones:
-        // the widget says so, as My Stops does.
-        assertEquals("Scheduled times · ${formatter.time(EVENING)}", scheduled.board.status)
+        assertEquals("Schedule only", scheduled.board.status)
+    }
+
+    @Test fun countdownUsesTheSnapshotUntilTheRowExpiresAndTheNextDepartureFillsIn() = runTest {
+        val service = FakePocketService(listOf(pike), setUp = true)
+        service.arrivals["431"] = listOf(60L, 180L, 300L).map { item(scheduled = EVENING + it) }
+        val snapshot = timeline(service, listOf("431")).sync(emptySet(), now)
+        fun frame(seconds: Long) = StopWidgetTimeline.render(snapshot, now.plusSeconds(seconds), XmlStrings, RiderFormats.US)
+        fun WidgetFrame.board() = (content as StopWidgetContent.Board).board
+
+        assertEquals(listOf("1 min", "3 min"), frame(0).board().rows.map { it.minutes })
+        assertEquals(now.plusSeconds(31), frame(0).nextChange)
+        assertEquals("1 min", frame(30).board().rows.first().minutes)
+        assertEquals("now", frame(31).board().rows.first().minutes)
+        assertEquals(now.plusSeconds(90), frame(31).nextChange)
+        assertEquals("now", frame(89).board().rows.first().minutes)
+        assertEquals(listOf("2 min", "4 min"), frame(90).board().rows.map { it.minutes })
+        assertEquals(frame(0).board().status, frame(90).board().status)
+        assertNull(frame(330).nextChange)
+        assertEquals(1, service.multiArrivalCalls.size)
+    }
+
+    @Test fun aFailedSyncKeepsItsPredictionsAndASuccessfulSyncReplacesThem() = runTest {
+        val service = FakePocketService(listOf(pike), setUp = true)
+        val departure = item(scheduled = EVENING + 180, predicted = EVENING + 120)
+        service.arrivals["431"] = listOf(departure)
+        val timeline = timeline(service, listOf("431"))
+        val previous = timeline.sync(emptySet(), now) as WidgetSync.Snapshot
+        val later = now.plusSeconds(60)
+        fun board(snapshot: WidgetSync) =
+            (StopWidgetTimeline.render(snapshot, later, XmlStrings, RiderFormats.US).content as StopWidgetContent.Board).board
+
+        service.realtime = RealtimeStatus.Unavailable(RealtimeProblem.Offline)
+        service.arrivals["431"] = listOf(departure.copy(predictedTime = null))
+        val failed = board(timeline.sync(emptySet(), later).retaining(previous))
+        assertEquals("1 min", failed.rows.single().minutes)
+        assertEquals("Synced ${formatter.time(EVENING)}", failed.status)
+
+        service.realtime = RealtimeStatus.Available
+        service.arrivals["431"] = listOf(departure.copy(predictedTime = EVENING + 420))
+        val replaced = board(timeline.sync(emptySet(), later).retaining(previous))
+        assertEquals("6 min", replaced.rows.single().minutes)
+        assertEquals("Synced ${formatter.time(later.epochSecond)}", replaced.status)
     }
 
     @Test fun noBusesIsABoardWithNoRows() = runTest {
