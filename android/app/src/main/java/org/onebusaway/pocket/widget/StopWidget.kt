@@ -16,7 +16,6 @@ import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.currentState
 import androidx.glance.state.PreferencesGlanceStateDefinition
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -76,7 +75,8 @@ import org.onebusaway.pocket.ui.theme.LightPocketColors
  * up to four buses with where they're going.
  */
 class StopWidget : GlanceAppWidget() {
-    override val sizeMode = SizeMode.Responsive(setOf(SMALL, MEDIUM, SMALL_TALL, MEDIUM_TALL))
+    // Use the launcher's full allocation, especially for the scrollable board.
+    override val sizeMode = SizeMode.Exact
 
     override val stateDefinition = PreferencesGlanceStateDefinition
 
@@ -109,12 +109,8 @@ class StopWidget : GlanceAppWidget() {
             StopWidget().update(context, id)
         }
 
-        val SMALL = DpSize(110.dp, 110.dp)
-        val MEDIUM = DpSize(250.dp, 110.dp)
-
-        /** Launchers with tall cells make a 2x2 widget taller than wide: room for more. */
-        val SMALL_TALL = DpSize(110.dp, 180.dp)
-        val MEDIUM_TALL = DpSize(250.dp, 180.dp)
+        val WIDE_WIDTH = 250.dp
+        val TALL_HEIGHT = 180.dp
     }
 }
 
@@ -168,7 +164,7 @@ fun StopWidgetView(content: StopWidgetContent) {
             .clickable(actionStartActivity(tap))
             .padding(12.dp),
     ) {
-        val wide = LocalSize.current.width >= StopWidget.MEDIUM.width
+        val wide = LocalSize.current.width >= StopWidget.WIDE_WIDTH
         when (content) {
             is StopWidgetContent.Board -> if (wide) MediumBoard(content.board) else SmallBoard(content.board)
             is StopWidgetContent.Grouped -> GroupedBoard(content)
@@ -185,7 +181,7 @@ fun StopWidgetView(content: StopWidgetContent) {
 
 /** Taller than the usual 2-cell height: a bus more, and roomier rows. */
 @Composable
-private fun isTall(): Boolean = LocalSize.current.height >= StopWidget.SMALL_TALL.height
+private fun isTall(): Boolean = LocalSize.current.height >= StopWidget.TALL_HEIGHT
 
 /** Large text: fewer buses, so the rest still fits. */
 @Composable
@@ -276,7 +272,7 @@ private fun MediumBoard(board: StopWidgetBoard) {
 @Composable
 private fun GroupedBoard(board: StopWidgetContent.Grouped) {
     val context = LocalContext.current
-    val compact = LocalSize.current.width < StopWidget.MEDIUM.width
+    val compact = LocalSize.current.width < StopWidget.WIDE_WIDTH
     fun openStop(stopId: String) = actionStartActivity(
         Intent(Intent.ACTION_VIEW, PocketLink.stop(stopId).toUri(), context, MainActivity::class.java),
     )

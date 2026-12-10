@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The home screen widget: 2x2 (small) by default, resizable to 4x2 (medium). -->
+<!-- The home screen widget: 2x2 by default, resizable in either direction. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:configure="org.onebusaway.pocket.widget.ChooseStopActivity"
     android:description="@string/widget_description"
@@ -8,7 +8,6 @@
     android:minHeight="110dp"
     android:minResizeWidth="110dp"
     android:minResizeHeight="110dp"
-    android:maxResizeHeight="180dp"
     android:resizeMode="horizontal|vertical"
     android:targetCellWidth="2"
     android:targetCellHeight="2"
