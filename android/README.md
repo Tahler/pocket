@@ -53,7 +53,7 @@ All of it is under `app/src/main/java/org/onebusaway/pocket/`.
 
 ### The home screen widget
 
-In the widget's settings (`ChooseStopActivity`), pick one or more saved stops. One stop gets a compact board; multiple stops get a scrollable board grouped by stop name. Within each group, departures from all selected platforms are sorted by soonest. Tapping a departure opens its stop in the app (`obapocket://stop?id=…`, handled by `MainActivity`). The widget reads the shared schedule without writing to it (`StopWidgetTimeline` and `Pocket.reader`).
+In the widget's settings (`ChooseStopActivity`), pick one or more saved stops. The scrollable board shows up to two upcoming departures per line at each selected platform. Platforms with the same stop name share a heading, and their departures are sorted by soonest. Tapping a departure opens its stop in the app (`obapocket://stop?id=…`, handled by `MainActivity`). The widget reads the shared schedule without writing to it (`StopWidgetTimeline` and `Pocket.reader`).
 
 Android redraws widgets only when asked, unlike iOS timelines. `WidgetRefresh` redraws every 15 minutes with WorkManager, and at once when a stop is saved or unsaved, when the schedule changes, or when the language changes. The minutes are counted at each redraw, and the widget always shows "As of" with the time.
 

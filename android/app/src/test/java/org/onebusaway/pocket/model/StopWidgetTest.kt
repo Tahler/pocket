@@ -125,23 +125,22 @@ class StopWidgetTest {
         val service = FakePocketService(listOf(pike), setUp = true)
         val content = timeline(service, listOf("431")).content(emptySet(), now) as StopWidgetContent.Board
         assertTrue(content.board.rows.isEmpty())
-        assertNull(content.board.split())
     }
 
-    @Test fun rowsDropGoneBusesAndStopAtFourComing() {
+    @Test fun rowsKeepTheNextTwoPerLineAndSkipGoneOrCanceledDepartures() {
         val arrivals = listOf(
             item(scheduled = EVENING - 120, minutes = -2),
-            item(route = "D Line", scheduled = EVENING + 60, minutes = 1),
-            item(route = "X", scheduled = EVENING + 120, minutes = 2, status = ArrivalStatus.Canceled),
-            item(route = "C Line", scheduled = EVENING + 300, minutes = 5),
-            item(route = "21", scheduled = EVENING + 600, minutes = 10),
-            item(route = "40", scheduled = EVENING + 900, minutes = 15),
-            item(route = "62", scheduled = EVENING + 1200, minutes = 20),
+            item(route = "1", scheduled = EVENING + 60, predicted = EVENING + 600),
+            item(route = "1", scheduled = EVENING + 120, status = ArrivalStatus.Canceled),
+            item(route = "2", scheduled = EVENING + 180),
+            item(route = "1", scheduled = EVENING + 240),
+            item(route = "1", scheduled = EVENING + 300),
+            item(route = "2", scheduled = EVENING + 360),
+            item(route = "2", scheduled = EVENING + 420),
         )
         val rows = StopWidgetTimeline.rows(arrivals, now, formatter)
-        // Gone dropped; the canceled one kept but not counted.
-        assertEquals(listOf("D Line", "X", "C Line", "21", "40"), rows.map { it.route })
-        assertEquals(4, rows.count { !it.isCanceled })
+        assertEquals(listOf("2", "1", "1", "2"), rows.map { it.route })
+        assertEquals(listOf("3 min", "4 min", "5 min", "6 min"), rows.map { it.minutes })
     }
 
     @Test fun rowsCountMinutesFromTheRefresh() {
@@ -159,21 +158,26 @@ class StopWidgetTest {
         assertEquals(0L, item(scheduled = EVENING - 29).counted(now).minutesUntil)
     }
 
-    @Test fun splitListsOnlyBusesAfterTheNextOne() {
-        // A canceled bus due before the next one, listed under it, would
-        // read as coming after it.
-        val rows = StopWidgetTimeline.rows(
-            listOf(
-                item(route = "X", scheduled = EVENING + 60, status = ArrivalStatus.Canceled),
-                item(route = "E Line", scheduled = EVENING + 120),
-                item(route = "Y", scheduled = EVENING + 150, status = ArrivalStatus.Canceled),
-                item(route = "D Line", scheduled = EVENING + 180),
-            ),
-            now, formatter,
-        )
-        val (first, rest) = StopWidgetBoard("431", "3rd Ave & Pike St", rows, true, "8:52 PM", "As of 8:52 PM").split()!!
-        assertEquals("E Line", first.route)
-        assertEquals(listOf("Y", "D Line"), rest.map { it.route })
+    @Test fun westlakeAndBothBeaconHillDirectionsHaveEightDepartures() = runTest {
+        val westlake = stop("westlake", "Westlake")
+        val north = stop("north", "Beacon Hill", direction = "N")
+        val south = stop("south", "Beacon Hill", direction = "S")
+        val ids = listOf(westlake.id, north.id, south.id)
+        val service = FakePocketService(listOf(westlake, north, south), setUp = true)
+        fun line(route: String, vararg minutes: Int) = minutes.map { item(route = route, scheduled = EVENING + it * 60L) }
+        service.arrivals[westlake.id] = line("1", 1, 5, 9) + line("2", 2, 6, 10)
+        service.arrivals[north.id] = line("1", 3, 7, 11)
+        service.arrivals[south.id] = line("1", 4, 8, 12)
+
+        val timeline = timeline(service, ids)
+        val single = timeline.content(setOf(westlake.id), now) as StopWidgetContent.Board
+        assertEquals(listOf("1", "2", "1", "2"), single.board.rows.map { it.route })
+        val grouped = timeline.content(ids.toSet(), now) as StopWidgetContent.Grouped
+        assertEquals(listOf("Westlake", "Beacon Hill"), grouped.groups.map { it.title })
+        assertEquals(listOf(4, 4), grouped.groups.map { it.departures.size })
+        val beaconHill = grouped.groups.last().departures
+        assertEquals(listOf(north.id, south.id, north.id, south.id), beaconHill.map { it.stopId })
+        assertEquals(listOf("3 min", "4 min", "7 min", "8 min"), beaconHill.map { it.row.minutes })
     }
 
     @Test fun linksRoundTrip() {

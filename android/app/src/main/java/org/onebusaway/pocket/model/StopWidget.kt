@@ -64,18 +64,7 @@ data class StopWidgetBoard(
      * as My Stops does.
      */
     val status: String,
-) {
-    /**
-     * The next bus that's coming (not canceled), and the buses after it;
-     * null if none is. A canceled bus due before the next is left out:
-     * listed under it, it would read as coming after.
-     */
-    fun split(): Pair<ArrivalRow, List<ArrivalRow>>? {
-        val index = rows.indexOfFirst { !it.isCanceled }
-        if (index < 0) return null
-        return rows[index] to rows.drop(index + 1)
-    }
-}
+)
 
 /**
  * Builds what the widget shows, from the shared schedule (read-only) and
@@ -126,12 +115,11 @@ class StopWidgetTimeline(
         if (boards.size > 1) {
             val groups = boards.groupBy { it.stopName }.map { (name, stops) ->
                 val sorted = stops.flatMap { stop ->
-                    stop.arrivals.map { stop.stopId to it.counted(now) }
-                }.filter { (_, item) -> item.minutesUntil >= 0 }
-                    .sortedBy { (_, item) -> item.predictedTime ?: item.scheduledTime }
-                val firstComing = sorted.firstOrNull { (_, item) -> item.status != ArrivalStatus.Canceled }?.second
+                    upcoming(stop.arrivals, now).map { stop.stopId to it }
+                }.sortedBy { (_, item) -> item.departureTime }
+                val firstComing = sorted.firstOrNull()?.second
                 val departures = sorted.map { (stopId, item) -> StopWidgetDeparture(stopId, formatter.row(item)) }
-                (firstComing?.let { it.predictedTime ?: it.scheduledTime } ?: Long.MAX_VALUE) to
+                (firstComing?.departureTime ?: Long.MAX_VALUE) to
                     StopWidgetGroup(name, stops.first().stopId, departures)
             }.sortedBy { it.first }.map { it.second }
             return StopWidgetContent.Grouped(groups, label)
@@ -149,23 +137,25 @@ class StopWidgetTimeline(
     }
 
     companion object {
-        /** The most buses (not counting canceled ones) any size shows. */
-        const val SHOWN_BUSES = 4
+        private val ArrivalItem.departureTime: Long get() = predictedTime ?: scheduledTime
 
-        /** The buses still to come at [at], up to [SHOWN_BUSES] of them. */
-        fun rows(arrivals: List<ArrivalItem>, at: Instant, formatter: ArrivalFormatter): List<ArrivalRow> {
-            val rows = mutableListOf<ArrivalRow>()
-            var buses = 0
-            for (item in arrivals) {
-                val counted = item.counted(at)
-                if (counted.minutesUntil < 0) continue
-                val row = formatter.row(counted)
-                rows += row
-                if (!row.isCanceled) buses += 1
-                if (buses == SHOWN_BUSES) break
-            }
-            return rows
+        /** At one physical stop, keep the next two non-canceled departures per route. */
+        private fun upcoming(arrivals: List<ArrivalItem>, at: Instant): List<ArrivalItem> {
+            val counts = mutableMapOf<String, Int>()
+            return arrivals.asSequence()
+                .filter { it.status != ArrivalStatus.Canceled }
+                .map { it.counted(at) }
+                .filter { it.minutesUntil >= 0 }
+                .sortedBy { it.departureTime }
+                .filter { item ->
+                    val count = counts.getOrDefault(item.routeId, 0)
+                    if (count < 2) counts[item.routeId] = count + 1
+                    count < 2
+                }.toList()
         }
+
+        fun rows(arrivals: List<ArrivalItem>, at: Instant, formatter: ArrivalFormatter): List<ArrivalRow> =
+            upcoming(arrivals, at).map(formatter::row)
     }
 }
 

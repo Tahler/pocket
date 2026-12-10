@@ -64,8 +64,9 @@ import org.onebusaway.pocket.model.ArrivalTone
 import org.onebusaway.pocket.model.ArrivalWindow
 import org.onebusaway.pocket.model.PocketLink
 import org.onebusaway.pocket.model.ResourceStrings
-import org.onebusaway.pocket.model.StopWidgetBoard
 import org.onebusaway.pocket.model.StopWidgetContent
+import org.onebusaway.pocket.model.StopWidgetDeparture
+import org.onebusaway.pocket.model.StopWidgetGroup
 import org.onebusaway.pocket.ui.theme.DarkPocketColors
 import org.onebusaway.pocket.ui.theme.LightPocketColors
 
@@ -110,7 +111,6 @@ class StopWidget : GlanceAppWidget() {
         }
 
         val WIDE_WIDTH = 250.dp
-        val TALL_HEIGHT = 180.dp
     }
 }
 
@@ -164,10 +164,13 @@ fun StopWidgetView(content: StopWidgetContent) {
             .clickable(actionStartActivity(tap))
             .padding(12.dp),
     ) {
-        val wide = LocalSize.current.width >= StopWidget.WIDE_WIDTH
         when (content) {
-            is StopWidgetContent.Board -> if (wide) MediumBoard(content.board) else SmallBoard(content.board)
-            is StopWidgetContent.Grouped -> GroupedBoard(content)
+            is StopWidgetContent.Board -> {
+                val board = content.board
+                val group = StopWidgetGroup(board.title, board.stopId, board.rows.map { StopWidgetDeparture(board.stopId, it) })
+                GroupedBoard(listOf(group), board.status)
+            }
+            is StopWidgetContent.Grouped -> GroupedBoard(content.groups, content.status)
             StopWidgetContent.NotSetUp -> WidgetMessage(context.getString(R.string.widget_not_set_up))
             StopWidgetContent.NoSavedStops -> WidgetMessage(context.getString(R.string.widget_no_saved_stops))
             is StopWidgetContent.Unavailable -> WidgetMessage(context.getString(R.string.my_stops_failed))
@@ -179,11 +182,6 @@ fun StopWidgetView(content: StopWidgetContent) {
     }
 }
 
-/** Taller than the usual 2-cell height: a bus more, and roomier rows. */
-@Composable
-private fun isTall(): Boolean = LocalSize.current.height >= StopWidget.TALL_HEIGHT
-
-/** Large text: fewer buses, so the rest still fits. */
 @Composable
 private fun isLargeText(): Boolean = LocalContext.current.resources.configuration.fontScale >= 1.3f
 
@@ -195,82 +193,9 @@ private fun StopTitle(title: String, size: TextUnit) {
     Text(title, style = TextStyle(fontSize = size, fontWeight = FontWeight.Medium, color = primary), maxLines = 1)
 }
 
-/** Small: the next bus large, how it's running, then the ones after it. */
-@Composable
-private fun SmallBoard(board: StopWidgetBoard) {
-    val large = isLargeText()
-    val coming = board.split()
-    // Without real-time a plain "scheduled" says only what the status line
-    // at the bottom does: its room goes to that line's second. "every 10
-    // min" still shows: it says more.
-    val scheduled = LocalContext.current.getString(R.string.status_scheduled)
-    val firstStatus = coming?.first?.status?.takeIf { board.isLive || it != scheduled }
-    Column(GlanceModifier.fillMaxSize()) {
-        StopTitle(board.title, 12.sp)
-        if (coming == null) {
-            Text(noBuses(), style = TextStyle(fontSize = 12.sp, color = secondary), maxLines = 3)
-        } else {
-            val (first, rest) = coming
-            Column(GlanceModifier.fillMaxWidth().semantics { contentDescription = first.accessibilityLabel }) {
-                Row(GlanceModifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    RouteBadge(first)
-                    Spacer(GlanceModifier.defaultWeight())
-                    Minutes(first, 24.sp, 12.sp)
-                }
-                if (firstStatus != null) {
-                    Text(firstStatus, style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium, color = tone(first.tone)), maxLines = 1)
-                }
-            }
-            rest.take(if (large) (if (isTall()) 1 else 0) else if (isTall()) 3 else 2).forEach { row ->
-                Row(
-                    GlanceModifier.fillMaxWidth().padding(top = if (isTall()) 4.dp else 0.dp).semantics { contentDescription = row.accessibilityLabel },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        row.route,
-                        style = TextStyle(
-                            fontSize = 11.sp, fontWeight = FontWeight.Bold, color = primary,
-                            textDecoration = if (row.isCanceled) TextDecoration.LineThrough else TextDecoration.None,
-                        ),
-                        maxLines = 1,
-                        modifier = GlanceModifier.defaultWeight(),
-                    )
-                    Text(row.minutes, style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium, color = tone(row.minutesTone)), maxLines = 1)
-                }
-            }
-        }
-        Spacer(GlanceModifier.defaultWeight())
-        // Two lines if need be: "Scheduled times · 8:52 PM" mustn't lose its
-        // time. With the bus's status line shown, it keeps to one: that line
-        // has the room.
-        Text(board.status, style = TextStyle(fontSize = 10.sp, color = secondary), maxLines = if (firstStatus != null) 1 else 2)
-    }
-}
-
-/** Medium: up to four buses, each with its badge, where it's going, and minutes. */
-@Composable
-private fun MediumBoard(board: StopWidgetBoard) {
-    val large = isLargeText()
-    Column(GlanceModifier.fillMaxSize()) {
-        Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(GlanceModifier.defaultWeight()) { StopTitle(board.title, 14.sp) }
-            Spacer(GlanceModifier.width(8.dp))
-            Text(board.status, style = TextStyle(fontSize = 10.sp, color = secondary), maxLines = 1)
-        }
-        Spacer(GlanceModifier.height(4.dp))
-        if (board.rows.isEmpty()) {
-            Text(noBuses(), style = TextStyle(fontSize = 13.sp, color = secondary), maxLines = 2)
-        }
-        val tall = isTall()
-        board.rows.take(if (large) (if (tall) 3 else 2) else 4).forEach { row ->
-            DepartureRow(row, GlanceModifier.padding(vertical = if (tall) 5.dp else 1.dp))
-        }
-    }
-}
-
 /** Keep the refresh timestamp visible while scrolling through departures. */
 @Composable
-private fun GroupedBoard(board: StopWidgetContent.Grouped) {
+private fun GroupedBoard(groups: List<StopWidgetGroup>, status: String) {
     val context = LocalContext.current
     val compact = LocalSize.current.width < StopWidget.WIDE_WIDTH
     fun openStop(stopId: String) = actionStartActivity(
@@ -278,7 +203,7 @@ private fun GroupedBoard(board: StopWidgetContent.Grouped) {
     )
     Column(GlanceModifier.fillMaxSize()) {
         LazyColumn(GlanceModifier.fillMaxWidth().defaultWeight()) {
-            board.groups.forEach { group ->
+            groups.forEach { group ->
                 item {
                     Box(GlanceModifier.fillMaxWidth().clickable(openStop(group.stopId)).padding(vertical = 3.dp)) {
                         StopTitle(group.title, if (compact) 12.sp else 14.sp)
@@ -298,7 +223,7 @@ private fun GroupedBoard(board: StopWidgetContent.Grouped) {
                 }
             }
         }
-        Text(board.status, style = TextStyle(fontSize = 10.sp, color = secondary), maxLines = if (compact) 2 else 1)
+        Text(status, style = TextStyle(fontSize = 10.sp, color = secondary), maxLines = if (compact) 2 else 1)
     }
 }
 
