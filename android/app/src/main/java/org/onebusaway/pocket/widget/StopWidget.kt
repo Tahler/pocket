@@ -1,7 +1,12 @@
 package org.onebusaway.pocket.widget
 
+import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
+import android.icu.text.MeasureFormat
+import android.icu.text.NumberFormat
+import android.icu.util.Measure
+import android.icu.util.MeasureUnit
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -92,7 +97,7 @@ class StopWidget : GlanceAppWidget() {
             LaunchedEffect(stamp) {
                 if (stamp != firstStamp) content = WidgetData.content(context, appWidgetId)
             }
-            StopWidgetView(content)
+            StopWidgetView(content, appWidgetId)
         }
     }
 
@@ -134,7 +139,7 @@ private val buttonText = both(LightPocketColors.onBrandFill, DarkPocketColors.on
 private val buttonBusyFill = both(LightPocketColors.panel, DarkPocketColors.panel)
 
 @Composable
-private fun StopWidgetView(display: WidgetData.Display) {
+private fun StopWidgetView(display: WidgetData.Display, appWidgetId: Int) {
     val context = LocalContext.current
     val content = display.content
     val groups = when (content) {
@@ -145,8 +150,13 @@ private fun StopWidgetView(display: WidgetData.Display) {
         else -> emptyList()
     }
     val hasDepartures = groups.any { it.departures.isNotEmpty() }
-    val refreshScreen = groups.isNotEmpty() || display.failed || content == null
+    val refreshScreen = groups.isNotEmpty() || display.failed || content == null ||
+        content == StopWidgetContent.NoNearbyDepartures || content == StopWidgetContent.NearbyLocationUnavailable
     val backgroundAction = when {
+        content == StopWidgetContent.NearbyLocationPermission -> GlanceModifier.clickable(actionStartActivity(
+            Intent(AppWidgetManager.ACTION_APPWIDGET_CONFIGURE, "obapocket://widget/$appWidgetId".toUri(), context, ChooseStopActivity::class.java)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId),
+        ))
         refreshScreen && !hasDepartures && !display.refreshing -> GlanceModifier.clickable(actionRunCallback<RefreshDeparturesAction>())
         !refreshScreen -> GlanceModifier.clickable(actionStartActivity(Intent(context, MainActivity::class.java)))
         else -> GlanceModifier
@@ -167,11 +177,13 @@ private fun StopWidgetView(display: WidgetData.Display) {
                     is StopWidgetContent.Grouped -> content.asOf to content.isLive
                     else -> error("Departures require a board")
                 }
-                GroupedBoard(groups, asOf, live, display)
+                GroupedBoard(groups, asOf, live, display, (content as? StopWidgetContent.Grouped)?.fallbackMeters)
             }
             refreshScreen -> RefreshScreen(display)
             content == StopWidgetContent.NotSetUp -> WidgetMessage(context.getString(R.string.widget_not_set_up))
             content == StopWidgetContent.NoSavedStops -> WidgetMessage(context.getString(R.string.widget_no_saved_stops))
+            content == StopWidgetContent.NearbyLocationPermission ->
+                WidgetMessage(context.getString(R.string.widget_nearby_location_permission))
             content is StopWidgetContent.Gone -> WidgetMessage(
                 context.getString(R.string.my_stops_gone),
                 title = context.getString(R.string.stop_number, content.stopId),
@@ -191,6 +203,8 @@ private fun RefreshScreen(display: WidgetData.Display) {
     val message = when {
         display.refreshing -> null
         display.failed -> R.string.widget_refresh_error
+        display.content == StopWidgetContent.NoNearbyDepartures -> R.string.widget_no_nearby_departures
+        display.content == StopWidgetContent.NearbyLocationUnavailable -> R.string.widget_nearby_location_unavailable
         display.foundNothing -> R.string.widget_no_upcoming_departures
         else -> null
     }
@@ -249,7 +263,9 @@ private fun StopTitle(title: String, size: TextUnit) {
 
 /** Keep the refresh timestamp visible while scrolling through departures. */
 @Composable
-private fun GroupedBoard(groups: List<StopWidgetGroup>, asOf: String, isLive: Boolean, display: WidgetData.Display) {
+private fun GroupedBoard(
+    groups: List<StopWidgetGroup>, asOf: String, isLive: Boolean, display: WidgetData.Display, fallbackMeters: Int?,
+) {
     val context = LocalContext.current
     val compact = LocalSize.current.width < StopWidget.WIDE_WIDTH
     fun openStop(stopId: String) = actionStartActivity(
@@ -259,8 +275,15 @@ private fun GroupedBoard(groups: List<StopWidgetGroup>, asOf: String, isLive: Bo
         LazyColumn(GlanceModifier.fillMaxWidth().defaultWeight()) {
             groups.forEach { group ->
                 item {
-                    Box(GlanceModifier.fillMaxWidth().clickable(openStop(group.stopId)).padding(vertical = 3.dp)) {
+                    Column(GlanceModifier.fillMaxWidth().clickable(openStop(group.stopId)).padding(vertical = 3.dp)) {
                         StopTitle(group.title, if (compact) 12.sp else 14.sp)
+                        if (fallbackMeters != null) {
+                            val locale = context.resources.configuration.locales[0]
+                            val number = NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = 1 }
+                            val distance = MeasureFormat.getInstance(locale, MeasureFormat.FormatWidth.SHORT, number)
+                                .formatMeasures(Measure(fallbackMeters / 1_000.0, MeasureUnit.KILOMETER))
+                            Text(context.getString(R.string.widget_stop_distance, distance), style = TextStyle(fontSize = 10.sp, color = secondary))
+                        }
                     }
                 }
                 if (group.departures.isEmpty()) {

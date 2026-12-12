@@ -13,6 +13,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.onebusaway.pocket.core.Pocket
 import org.onebusaway.pocket.core.FfiConverterSequenceTypeStopArrivals
+import org.onebusaway.pocket.model.NearbyWidgetSelection
 import org.onebusaway.pocket.model.ResourceStrings
 import org.onebusaway.pocket.model.RiderFormats
 import org.onebusaway.pocket.model.StopWidgetContent
@@ -37,12 +38,16 @@ object WidgetData {
     fun savedStopIds(context: Context): List<String> =
         SavedStops(SharedPreferencesStore(context, SAVED_STOPS)).ids.value
 
-    private data class Selection(val saved: List<String>, val chosen: Set<String>) {
-        val key: String get() = JSONArray(saved.filter { it in chosen }.ifEmpty { saved }).toString() +
-            if (saved.any { it in chosen }) ":chosen" else ":default"
+    private data class Selection(val saved: List<String>, val chosen: Set<String>, val nearby: Boolean) {
+        val key: String get() {
+            if (nearby) return "nearby"
+            return JSONArray(saved.filter { it in chosen }.ifEmpty { saved }).toString() +
+                if (saved.any { it in chosen }) ":chosen" else ":default"
+        }
     }
 
-    private fun selection(context: Context, id: Int) = Selection(savedStopIds(context), chosenStops(context, id))
+    private fun selection(context: Context, id: Int) =
+        Selection(savedStopIds(context), chosenStops(context, id), isNearby(context, id))
     private val syncLock = Mutex()
 
     /** Fetches once, then publishes a replacement snapshot for any pending redraw. */
@@ -50,12 +55,19 @@ object WidgetData {
         syncLock.withLock {
             val selection = selection(context, id)
             val prefs = choices(context)
-            val previous = cached(context, id, selection.key)?.sync as? WidgetSync.Snapshot
+            // A nearby match from an earlier refresh may be somewhere the rider has since left.
+            val previous = if (selection.nearby) null else cached(context, id, selection.key)?.sync as? WidgetSync.Snapshot
             val result = try {
                 Pocket.reader(sharedDir(context).path).use { pocket ->
-                    StopWidgetTimeline(
+                    val timeline = StopWidgetTimeline(
                         LivePocketService(pocket), selection.saved, ResourceStrings(context), RiderFormats.device(context),
-                    ).sync(selection.chosen, Instant.now(), Instant::now).afterRefresh(previous)
+                    )
+                    val fresh = when {
+                        !selection.nearby -> timeline.sync(selection.chosen, Instant.now(), Instant::now)
+                        !WidgetLocation.isAllowed(context) -> WidgetSync.Message(StopWidgetContent.NearbyLocationPermission)
+                        else -> timeline.syncNearby({ WidgetLocation.find(context) }, Instant::now)
+                    }
+                    fresh.afterRefresh(previous)
                 }
             } catch (error: CancellationException) {
                 throw error
@@ -79,13 +91,17 @@ object WidgetData {
     /** The launcher and the countdown worker only read the saved snapshot. */
     internal suspend fun content(context: Context, appWidgetId: Int): Display = withContext(Dispatchers.IO) {
         val selection = selection(context, appWidgetId)
+        if (selection.nearby && !WidgetLocation.isAllowed(context)) {
+            WidgetRefresh.countdown(context, appWidgetId, null)
+            return@withContext Display(StopWidgetContent.NearbyLocationPermission, false, false, false)
+        }
         val result = cached(context, appWidgetId, selection.key)
         val frame = result?.sync?.let {
             StopWidgetTimeline.render(it, Instant.now(), ResourceStrings(context), RiderFormats.device(context))
         }
         WidgetRefresh.countdown(context, appWidgetId, frame?.nextChange)
         Display(
-            frame?.content ?: StopWidgetContent.NoSavedStops.takeIf { selection.saved.isEmpty() },
+            frame?.content ?: StopWidgetContent.NoSavedStops.takeIf { !selection.nearby && selection.saved.isEmpty() },
             result?.failed == true,
             WidgetRefresh.isRefreshing(appWidgetId),
             frame?.foundNothing == true,
@@ -110,10 +126,17 @@ object WidgetData {
                 put("boards", Base64.encodeToString(bytes.array(), 0, bytes.position(), Base64.NO_WRAP))
                 put("zone", sync.zone.id)
                 put("syncedAt", sync.syncedAt.toEpochMilli())
+                sync.nearby?.let { nearby ->
+                    put("nearbyGroups", JSONArray(nearby.groups.map { JSONArray(it) }))
+                    nearby.fallbackMeters?.let { put("fallbackMeters", it) }
+                }
             }
             is WidgetSync.Message -> when (val message = sync.content) {
                 StopWidgetContent.NotSetUp -> put("message", "setup")
                 StopWidgetContent.NoSavedStops -> put("message", "save")
+                StopWidgetContent.NoNearbyDepartures -> put("message", "noNearby")
+                StopWidgetContent.NearbyLocationPermission -> put("message", "locationPermission")
+                StopWidgetContent.NearbyLocationUnavailable -> put("message", "locationUnavailable")
                 is StopWidgetContent.Gone -> put("message", "gone").put("stop", message.stopId)
                 is StopWidgetContent.Unavailable -> put("message", "unavailable").put("stop", message.stopId)
                 else -> error("Expected a widget message")
@@ -128,10 +151,23 @@ object WidgetData {
             val bytes = ByteBuffer.wrap(Base64.decode(json.getString("boards"), Base64.NO_WRAP))
             val boards = FfiConverterSequenceTypeStopArrivals.read(bytes)
             require(boards.isNotEmpty() && !bytes.hasRemaining())
-            WidgetSync.Snapshot(boards, ZoneId.of(json.getString("zone")), Instant.ofEpochMilli(json.getLong("syncedAt")))
+            val nearby = json.optJSONArray("nearbyGroups")?.let { groups ->
+                NearbyWidgetSelection(
+                    List(groups.length()) { index ->
+                        val ids = groups.getJSONArray(index)
+                        List(ids.length()) { ids.getString(it) }
+                    },
+                    json.optInt("fallbackMeters").takeIf { it > 0 },
+                )
+            }
+            require(nearby == null || nearby.groups.flatten() == boards.map { it.stopId })
+            WidgetSync.Snapshot(boards, ZoneId.of(json.getString("zone")), Instant.ofEpochMilli(json.getLong("syncedAt")), nearby)
         } else if (json.has("message")) WidgetSync.Message(when (json.getString("message")) {
             "setup" -> StopWidgetContent.NotSetUp
             "save" -> StopWidgetContent.NoSavedStops
+            "noNearby" -> StopWidgetContent.NoNearbyDepartures
+            "locationPermission" -> StopWidgetContent.NearbyLocationPermission
+            "locationUnavailable" -> StopWidgetContent.NearbyLocationUnavailable
             "gone" -> StopWidgetContent.Gone(json.getString("stop"))
             "unavailable" -> StopWidgetContent.Unavailable(json.getString("stop"))
             else -> error("Unknown widget message")
@@ -151,13 +187,20 @@ object WidgetData {
             ?: setOfNotNull(prefs.getString("stop.$appWidgetId", null))
     }
 
-    fun choose(context: Context, appWidgetId: Int, stopIds: Set<String>) {
-        choices(context).edit().remove("stop.$appWidgetId").putStringSet("stops.$appWidgetId", stopIds).apply()
+    fun isNearby(context: Context, appWidgetId: Int): Boolean = choices(context).getBoolean("nearby.$appWidgetId", false)
+
+    fun choose(context: Context, appWidgetId: Int, stopIds: Set<String>, nearby: Boolean) {
+        val hadNearby = isNearby(context, appWidgetId)
+        choices(context).edit().apply {
+            putBoolean("nearby.$appWidgetId", nearby)
+            if (!nearby) remove("stop.$appWidgetId").putStringSet("stops.$appWidgetId", stopIds)
+            if (nearby != hadNearby) remove(snapshotKey(appWidgetId))
+        }.apply()
     }
 
     fun forget(context: Context, appWidgetIds: IntArray) {
         choices(context).edit().apply {
-            appWidgetIds.forEach { remove("stop.$it").remove("stops.$it").remove(snapshotKey(it)) }
+            appWidgetIds.forEach { remove("stop.$it").remove("stops.$it").remove("nearby.$it").remove(snapshotKey(it)) }
         }.apply()
     }
 

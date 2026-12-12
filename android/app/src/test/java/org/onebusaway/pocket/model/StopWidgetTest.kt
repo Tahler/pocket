@@ -230,6 +230,69 @@ class StopWidgetTest {
         assertEquals(listOf("3 min", "4 min", "7 min", "8 min"), beaconHill.map { it.row.minutes })
     }
 
+    @Test fun nearbyCombinesPlatformsAndPrefersASecondGroupWithDifferentService() = runTest {
+        val north = stop("north", "Main Street", lat = 0.001, lon = 0.0, direction = "N")
+        val south = stop("south", "Main Street", lat = 0.002, lon = 0.0)
+        val duplicate = stop("duplicate", "First Avenue", lat = 0.004, lon = 0.0)
+        val useful = stop("useful", "Main Street", lat = 0.01, lon = 0.0)
+        val empty = stop("empty", "Empty", lat = 0.0, lon = 0.0)
+        val service = FakePocketService(listOf(useful, duplicate, south, north, empty), setUp = true)
+        service.arrivals[north.id] = listOf(item(route = "8", headsign = "North", scheduled = EVENING + 300))
+        service.arrivals[south.id] = listOf(item(route = "8", headsign = "South", scheduled = EVENING + 360))
+        service.arrivals[duplicate.id] = service.arrivals.getValue(north.id)
+        service.arrivals[useful.id] = listOf(item(route = "8", headsign = "Express", scheduled = EVENING + 120))
+        service.arrivals[empty.id] = listOf(item(scheduled = EVENING + 60, status = ArrivalStatus.Canceled))
+
+        val timeline = timeline(service, emptyList())
+        val snapshot = timeline.syncNearby({ WidgetPosition(0.0, 0.0) }, { now })
+        val content = StopWidgetTimeline.render(snapshot, now, XmlStrings, RiderFormats.US).content as StopWidgetContent.Grouped
+        assertEquals(listOf(north.id, useful.id), content.groups.map { it.stopId })
+        assertEquals(listOf(north.id, south.id), content.groups.first().departures.map { it.stopId })
+        assertNull(content.fallbackMeters)
+        val expired = StopWidgetTimeline.render(snapshot, now.plusSeconds(390), XmlStrings, RiderFormats.US)
+        assertEquals(StopWidgetContent.NoNearbyDepartures, expired.content)
+
+        service.arrivals[useful.id] = emptyList()
+        val repeat = timeline.syncNearby({ WidgetPosition(0.0, 0.0) }, { now }) as WidgetSync.Snapshot
+        assertEquals(listOf(listOf(north.id, south.id), listOf(duplicate.id)), repeat.nearby?.groups)
+    }
+
+    @Test fun nearbyUsesACircularRadiusAndOnlyOneDistantFallbackAcrossTheDateLine() = runTest {
+        val here = WidgetPosition(0.0, 179.999)
+        val corner = stop("corner", "Outside the 2 km circle", lat = 0.015, lon = -179.986)
+        val farther = stop("farther", "Farther stop", lat = 0.03, lon = 179.999)
+        val outside = stop("outside", "Outside the 10 km circle", lat = 0.085, lon = 179.95)
+        val service = FakePocketService(listOf(outside, farther, corner), setUp = true)
+        listOf(corner, farther, outside).forEach { service.arrivals[it.id] = listOf(item(scheduled = EVENING + 300)) }
+        val timeline = timeline(service, emptyList())
+        val snapshot = timeline.syncNearby({ here }, { now })
+        val content = StopWidgetTimeline.render(snapshot, now, XmlStrings, RiderFormats.US).content as StopWidgetContent.Grouped
+        assertEquals(listOf(corner.id), content.groups.map { it.stopId })
+        assertTrue(requireNotNull(content.fallbackMeters) in 2_300..2_400)
+
+        service.arrivals[corner.id] = emptyList()
+        service.arrivals[farther.id] = emptyList()
+        val empty = timeline.syncNearby({ here }, { now })
+        assertEquals(WidgetSync.Message(StopWidgetContent.NoNearbyDepartures), empty)
+        assertTrue(service.multiArrivalCalls.flatten().none { it == outside.id })
+    }
+
+    @Test fun nearbyRetriesASampledMapQueryAndReportsUnavailableLocation() = runTest {
+        val near = stop("near", "Closest stop", lat = 0.0, lon = 0.0)
+        val others = List(512) { stop("other-$it", "Other $it", lat = 0.005, lon = 0.0) }
+        val service = FakePocketService(others + near, setUp = true)
+        service.arrivals[near.id] = listOf(item(scheduled = EVENING + 300))
+        val timeline = timeline(service, emptyList())
+        assertEquals(
+            WidgetSync.Message(StopWidgetContent.NearbyLocationUnavailable),
+            timeline.syncNearby({ null }, { now }),
+        )
+        assertTrue(service.boundsQueries.isEmpty())
+        val match = timeline.syncNearby({ WidgetPosition(0.0, 0.0) }, { now }) as WidgetSync.Snapshot
+        assertEquals(listOf(near.id), match.boards.map { it.stopId })
+        assertEquals(2, service.boundsQueries.size)
+    }
+
     @Test fun linksRoundTrip() {
         assertEquals("obapocket://stop?id=431", PocketLink.stop("431"))
         assertEquals("431", PocketLink.stopId("obapocket://stop?id=431"))

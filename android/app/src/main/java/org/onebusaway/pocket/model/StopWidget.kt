@@ -21,6 +21,10 @@ sealed interface StopWidgetContent {
 
     /** "Save a stop in OBA Pocket to see it here". */
     data object NoSavedStops : StopWidgetContent
+    data object NoNearbyDepartures : StopWidgetContent
+    data object NearbyLocationPermission : StopWidgetContent
+    data object NearbyLocationUnavailable : StopWidgetContent
+    data object NearbyUnavailable : StopWidgetContent
 
     /** The stop's times couldn't be read. */
     data class Unavailable(val stopId: String) : StopWidgetContent
@@ -32,7 +36,9 @@ sealed interface StopWidgetContent {
     data class Board(val board: StopWidgetBoard) : StopWidgetContent
 
     /** Multiple platforms, grouped by their displayed stop name. */
-    data class Grouped(val groups: List<StopWidgetGroup>, val asOf: String, val isLive: Boolean) : StopWidgetContent
+    data class Grouped(
+        val groups: List<StopWidgetGroup>, val asOf: String, val isLive: Boolean, val fallbackMeters: Int? = null,
+    ) : StopWidgetContent
 
     /** Where a tap goes: the stop on the map, or (null) just the app. */
     val link: String?
@@ -41,7 +47,8 @@ sealed interface StopWidgetContent {
             is Unavailable -> PocketLink.stop(stopId)
             // Just the app: the map can't show a stop that's gone (My
             // Stops lists it, with Unsave).
-            NotSetUp, NoSavedStops, is Gone, is Grouped -> null
+            NotSetUp, NoSavedStops, NoNearbyDepartures, NearbyLocationPermission,
+            NearbyLocationUnavailable, NearbyUnavailable, is Gone, is Grouped -> null
         }
 }
 
@@ -63,7 +70,9 @@ data class StopWidgetBoard(
 
 internal sealed interface WidgetSync {
     data class Message(val content: StopWidgetContent) : WidgetSync
-    data class Snapshot(val boards: List<StopArrivals>, val zone: ZoneId, val syncedAt: Instant) : WidgetSync {
+    data class Snapshot(
+        val boards: List<StopArrivals>, val zone: ZoneId, val syncedAt: Instant, val nearby: NearbyWidgetSelection? = null,
+    ) : WidgetSync {
         val isLive: Boolean get() = boards.all { it.realtime == RealtimeStatus.Available }
     }
 }
@@ -73,7 +82,7 @@ internal data class WidgetRefreshResult(val sync: WidgetSync?, val failed: Boole
 /** A failed refresh keeps the last usable snapshot, even if its departures have expired. */
 internal fun WidgetSync.afterRefresh(previous: WidgetSync.Snapshot?): WidgetRefreshResult {
     val failed = when (this) {
-        is WidgetSync.Message -> content is StopWidgetContent.Unavailable
+        is WidgetSync.Message -> content is StopWidgetContent.Unavailable || content == StopWidgetContent.NearbyUnavailable
         is WidgetSync.Snapshot -> boards.any { it.realtime is RealtimeStatus.Unavailable }
     }
     return if (failed) WidgetRefreshResult(previous, failed = true) else WidgetRefreshResult(this)
@@ -126,9 +135,27 @@ class StopWidgetTimeline(
             return WidgetSync.Message(asked?.let { StopWidgetContent.Unavailable(it) } ?: StopWidgetContent.NoSavedStops)
         }
         if (boards.isEmpty()) return WidgetSync.Message(StopWidgetContent.Gone(stopIds.first()))
+        return snapshot(service, boards, completedAt)
+    }
+
+    internal suspend fun syncNearby(
+        locate: suspend () -> WidgetPosition?, now: () -> Instant,
+    ): WidgetSync {
+        val service = service ?: return WidgetSync.Message(StopWidgetContent.NotSetUp)
+        if (!service.isSetUp()) return WidgetSync.Message(StopWidgetContent.NotSetUp)
+        val position = locate() ?: return WidgetSync.Message(StopWidgetContent.NearbyLocationUnavailable)
+        val match = NearbyWidgetStops(service, position).match(now())
+        if (match.failed) return WidgetSync.Message(StopWidgetContent.NearbyUnavailable)
+        if (match.groups.isEmpty()) return WidgetSync.Message(StopWidgetContent.NoNearbyDepartures)
+        return snapshot(service, match.groups.flatten(), now, match.selection)
+    }
+
+    private suspend fun snapshot(
+        service: PocketService, boards: List<StopArrivals>, completedAt: () -> Instant, nearby: NearbyWidgetSelection? = null,
+    ): WidgetSync.Snapshot {
         val syncedAt = completedAt()
         val status = orNull { service.feedStatus() }
-        return WidgetSync.Snapshot(boards.map { it.copy(alerts = emptyList()) }, status?.zone ?: deviceZone, syncedAt)
+        return WidgetSync.Snapshot(boards.map { it.copy(alerts = emptyList()) }, status?.zone ?: deviceZone, syncedAt, nearby)
     }
 
     suspend fun content(chosen: Set<String>, now: Instant): StopWidgetContent =
@@ -150,25 +177,33 @@ class StopWidgetTimeline(
                 } else 30
                 Instant.ofEpochSecond(item.departureTime + offset)
             }
+            if (nextChange == null && sync.nearby != null) return WidgetFrame(StopWidgetContent.NoNearbyDepartures)
             val foundNothing = nextChange == null && boards.all { upcoming(it.arrivals, sync.syncedAt).isEmpty() }
-            return WidgetFrame(boardContent(boards, upcoming, formatter, sync.isLive, asOf), nextChange, foundNothing)
+            return WidgetFrame(boardContent(sync, upcoming, formatter, asOf), nextChange, foundNothing)
         }
 
         private fun boardContent(
-            boards: List<StopArrivals>, upcoming: Map<String, List<ArrivalItem>>, formatter: ArrivalFormatter,
-            isLive: Boolean, asOf: String,
+            sync: WidgetSync.Snapshot, upcoming: Map<String, List<ArrivalItem>>, formatter: ArrivalFormatter, asOf: String,
         ): StopWidgetContent {
+            val boards = sync.boards
+            fun group(stops: List<StopArrivals>): Pair<Long, StopWidgetGroup> {
+                val sorted = stops.flatMap { stop ->
+                    upcoming.getValue(stop.stopId).map { stop.stopId to it }
+                }.sortedBy { (_, item) -> item.departureTime }
+                val departures = sorted.map { (stopId, item) -> StopWidgetDeparture(stopId, formatter.row(item)) }
+                val first = stops.first()
+                return (sorted.firstOrNull()?.second?.departureTime ?: Long.MAX_VALUE) to
+                    StopWidgetGroup(first.stopName, first.stopId, departures)
+            }
+            if (sync.nearby != null) {
+                val byId = boards.associateBy { it.stopId }
+                val groups = sync.nearby.groups.map { ids -> group(ids.map(byId::getValue)).second }
+                    .filter { it.departures.isNotEmpty() }
+                return StopWidgetContent.Grouped(groups, asOf, sync.isLive, sync.nearby.fallbackMeters)
+            }
             if (boards.size > 1) {
-                val groups = boards.groupBy { it.stopName }.map { (name, stops) ->
-                    val sorted = stops.flatMap { stop ->
-                        upcoming.getValue(stop.stopId).map { stop.stopId to it }
-                    }.sortedBy { (_, item) -> item.departureTime }
-                    val firstComing = sorted.firstOrNull()?.second
-                    val departures = sorted.map { (stopId, item) -> StopWidgetDeparture(stopId, formatter.row(item)) }
-                    (firstComing?.departureTime ?: Long.MAX_VALUE) to
-                        StopWidgetGroup(name, stops.first().stopId, departures)
-                }.sortedBy { it.first }.map { it.second }
-                return StopWidgetContent.Grouped(groups, asOf, isLive)
+                val groups = boards.groupBy { it.stopName }.values.map(::group).sortedBy { it.first }.map { it.second }
+                return StopWidgetContent.Grouped(groups, asOf, sync.isLive)
             }
             val board = boards.single()
             return StopWidgetContent.Board(
@@ -176,7 +211,7 @@ class StopWidgetTimeline(
                     stopId = board.stopId,
                     title = board.stopName,
                     rows = upcoming.getValue(board.stopId).map(formatter::row),
-                    isLive = isLive,
+                    isLive = sync.isLive,
                     asOf = asOf,
                 ),
             )

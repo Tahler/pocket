@@ -192,7 +192,7 @@ class FakePocketService(stops: List<StopSummary> = emptyList(), setUp: Boolean =
         failIfAsked()
         boundsQueries += bounds
         val inside = stops.filter { bounds.contains(it.lat, it.lon) }
-        return StopList(inside.take(maxCount.toInt()), boundsLimitExceeded)
+        return StopList(inside.take(maxCount.toInt()), boundsLimitExceeded || inside.size.toUInt() > maxCount)
     }
 
     override suspend fun searchStops(query: String, limit: UInt): StopList {
