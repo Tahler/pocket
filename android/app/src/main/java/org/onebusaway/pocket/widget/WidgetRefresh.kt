@@ -1,45 +1,58 @@
 package org.onebusaway.pocket.widget
 
 import android.content.Context
+import androidx.glance.GlanceId
 import androidx.glance.appwidget.GlanceAppWidgetManager
+import androidx.glance.appwidget.action.ActionCallback
+import androidx.glance.action.ActionParameters
 import androidx.work.CoroutineWorker
-import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.ConcurrentHashMap
 
-/**
- * Keeps the widgets current: every 15 minutes (WorkManager's shortest
- * period), and at once when stops are saved or unsaved or the schedule
- * changes. Each widget says when its times are from.
- */
 object WidgetRefresh {
-    private const val PERIODIC = "stop-widget-periodic"
-    private const val NOW = "stop-widget-now"
+    internal const val WIDGET_ID = "widget-id"
+    private val refreshing = ConcurrentHashMap.newKeySet<Int>()
+    internal fun isRefreshing(id: Int) = id in refreshing
+    private fun manualName(id: Int) = "stop-widget-manual-$id"
 
-    /** Redraws every widget soon (the app calls this when its data changes). */
+    /** Redraws every widget when app data changes, without querying the feed. */
     fun now(context: Context) {
         WorkManager.getInstance(context)
-            .enqueueUniqueWork(NOW, ExistingWorkPolicy.REPLACE, OneTimeWorkRequestBuilder<RefreshWorker>().build())
+            .enqueueUniqueWork("stop-widget-now", ExistingWorkPolicy.REPLACE, OneTimeWorkRequestBuilder<RefreshWorker>().build())
     }
 
-    /** Starts the 15-minute refresh while any widget is on the home screen. */
-    fun schedule(context: Context) {
-        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-            PERIODIC,
-            ExistingPeriodicWorkPolicy.KEEP,
-            PeriodicWorkRequestBuilder<RefreshWorker>(15, TimeUnit.MINUTES).build(),
+    /** Cancel jobs left by installed versions that fetched automatically. */
+    fun cancelPeriodic(context: Context) {
+        WorkManager.getInstance(context).cancelUniqueWork("stop-widget-periodic")
+    }
+
+    internal fun manual(context: Context, id: Int) {
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            manualName(id), ExistingWorkPolicy.KEEP,
+            OneTimeWorkRequestBuilder<ManualRefreshWorker>().setInputData(workDataOf(WIDGET_ID to id)).build(),
         )
     }
 
-    fun cancel(context: Context) {
-        WorkManager.getInstance(context).cancelUniqueWork(PERIODIC)
+    internal fun cancelManual(context: Context, id: Int) {
+        WorkManager.getInstance(context).cancelUniqueWork(manualName(id))
+    }
+
+    internal suspend fun sync(context: Context, id: Int, glanceId: GlanceId) {
+        refreshing.add(id)
+        try {
+            StopWidget.redraw(context, glanceId)
+            WidgetData.sync(context, id)
+        } finally {
+            refreshing.remove(id)
+        }
+        StopWidget.redraw(context, glanceId)
     }
 
     /** One pending redraw per widget, based on the currently displayed snapshot. */
@@ -52,29 +65,45 @@ object WidgetRefresh {
             val delay = Duration.between(Instant.now(), next).toMillis().coerceAtLeast(1)
             work.enqueueUniqueWork(name, ExistingWorkPolicy.REPLACE, OneTimeWorkRequestBuilder<CountdownWorker>()
                 .setInitialDelay(delay, TimeUnit.MILLISECONDS)
-                .setInputData(workDataOf(CountdownWorker.WIDGET_ID to id))
+                .setInputData(workDataOf(WIDGET_ID to id))
                 .build())
         }
     }
 }
 
+class RefreshDeparturesAction : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        WidgetRefresh.manual(context, GlanceAppWidgetManager(context).getAppWidgetId(glanceId))
+    }
+}
+
 class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        StopWidget.refresh(applicationContext)
+        GlanceAppWidgetManager(applicationContext).getGlanceIds(StopWidget::class.java).forEach {
+            StopWidget.redraw(applicationContext, it)
+        }
+        return Result.success()
+    }
+}
+
+class ManualRefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val widget = inputData.getInt(WidgetRefresh.WIDGET_ID, -1)
+        val id = findWidget(applicationContext, widget)
+        if (id != null) WidgetRefresh.sync(applicationContext, widget, id)
         return Result.success()
     }
 }
 
 class CountdownWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        val manager = GlanceAppWidgetManager(applicationContext)
-        val widget = inputData.getInt(WIDGET_ID, -1)
-        val id = manager.getGlanceIds(StopWidget::class.java).firstOrNull { manager.getAppWidgetId(it) == widget }
+        val id = findWidget(applicationContext, inputData.getInt(WidgetRefresh.WIDGET_ID, -1))
         if (id != null) StopWidget.redraw(applicationContext, id)
         return Result.success()
     }
-
-    companion object {
-        const val WIDGET_ID = "widget-id"
-    }
 }
+
+private suspend fun findWidget(context: Context, id: Int): GlanceId? =
+    GlanceAppWidgetManager(context).let { manager ->
+        manager.getGlanceIds(StopWidget::class.java).firstOrNull { manager.getAppWidgetId(it) == id }
+    }

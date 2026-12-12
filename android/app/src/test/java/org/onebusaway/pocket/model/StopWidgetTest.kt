@@ -109,14 +109,13 @@ class StopWidgetTest {
         val content = timeline(service, listOf("431")).content(emptySet(), now) as StopWidgetContent.Board
         assertTrue(content.board.isLive)
         assertEquals(formatter.time(EVENING), content.board.asOf)
-        assertEquals("Synced ${formatter.time(EVENING)}", content.board.status)
         assertEquals("4 min", content.board.rows.single().minutes)
         assertEquals("obapocket://stop?id=431", content.link)
 
-        service.realtime = RealtimeStatus.Unavailable(RealtimeProblem.Offline)
-        val scheduled = timeline(service, listOf("431")).content(emptySet(), now) as StopWidgetContent.Board
-        assertFalse(scheduled.board.isLive)
-        assertEquals("Schedule only", scheduled.board.status)
+        service.realtime = RealtimeStatus.NotConfigured
+        val scheduled = timeline(service, listOf("431")).sync(emptySet(), now).afterRefresh(null)
+        assertFalse(scheduled.failed)
+        assertFalse((scheduled.sync as WidgetSync.Snapshot).isLive)
     }
 
     @Test fun countdownUsesTheSnapshotUntilTheRowExpiresAndTheNextDepartureFillsIn() = runTest {
@@ -133,8 +132,9 @@ class StopWidgetTest {
         assertEquals(now.plusSeconds(90), frame(31).nextChange)
         assertEquals("now", frame(89).board().rows.first().minutes)
         assertEquals(listOf("2 min", "4 min"), frame(90).board().rows.map { it.minutes })
-        assertEquals(frame(0).board().status, frame(90).board().status)
+        assertEquals(frame(0).board().asOf, frame(90).board().asOf)
         assertNull(frame(330).nextChange)
+        assertFalse(frame(330).foundNothing)
         assertEquals(1, service.multiArrivalCalls.size)
     }
 
@@ -145,25 +145,35 @@ class StopWidgetTest {
         val timeline = timeline(service, listOf("431"))
         val previous = timeline.sync(emptySet(), now) as WidgetSync.Snapshot
         val later = now.plusSeconds(60)
-        fun board(snapshot: WidgetSync) =
-            (StopWidgetTimeline.render(snapshot, later, XmlStrings, RiderFormats.US).content as StopWidgetContent.Board).board
+        fun board(result: WidgetRefreshResult) =
+            (StopWidgetTimeline.render(requireNotNull(result.sync), later, XmlStrings, RiderFormats.US).content as StopWidgetContent.Board).board
 
         service.realtime = RealtimeStatus.Unavailable(RealtimeProblem.Offline)
         service.arrivals["431"] = listOf(departure.copy(predictedTime = null))
-        val failed = board(timeline.sync(emptySet(), later).retaining(previous))
+        val failure = timeline.sync(emptySet(), later)
+        assertEquals(WidgetRefreshResult(null, failed = true), failure.afterRefresh(null))
+        val retained = failure.afterRefresh(previous)
+        assertTrue(retained.failed)
+        val failed = board(retained)
         assertEquals("1 min", failed.rows.single().minutes)
-        assertEquals("Synced ${formatter.time(EVENING)}", failed.status)
+        assertEquals(formatter.time(EVENING), failed.asOf)
 
         service.realtime = RealtimeStatus.Available
         service.arrivals["431"] = listOf(departure.copy(predictedTime = EVENING + 420))
-        val replaced = board(timeline.sync(emptySet(), later).retaining(previous))
+        val success = timeline.sync(emptySet(), later).afterRefresh(previous)
+        assertFalse(success.failed)
+        val replaced = board(success)
         assertEquals("6 min", replaced.rows.single().minutes)
-        assertEquals("Synced ${formatter.time(later.epochSecond)}", replaced.status)
+        assertEquals(formatter.time(later.epochSecond), replaced.asOf)
     }
 
     @Test fun noBusesIsABoardWithNoRows() = runTest {
         val service = FakePocketService(listOf(pike), setUp = true)
-        val content = timeline(service, listOf("431")).content(emptySet(), now) as StopWidgetContent.Board
+        val result = timeline(service, listOf("431")).sync(emptySet(), now).afterRefresh(null)
+        assertFalse(result.failed)
+        val frame = StopWidgetTimeline.render(requireNotNull(result.sync), now, XmlStrings, RiderFormats.US)
+        assertTrue(frame.foundNothing)
+        val content = frame.content as StopWidgetContent.Board
         assertTrue(content.board.rows.isEmpty())
     }
 

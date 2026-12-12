@@ -39,6 +39,7 @@ class PocketApplication : Application() {
         // Before any Pocket is made: the core fetches feeds through Android's own HTTPS.
         setHttpTransport(AndroidHttpTransport())
         visibility = ActivityVisibility(this)
+        WidgetRefresh.cancelPeriodic(this)
     }
 
     /**

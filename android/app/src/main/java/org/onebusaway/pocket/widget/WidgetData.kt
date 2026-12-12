@@ -5,7 +5,9 @@ import android.util.Base64
 import java.nio.ByteBuffer
 import java.time.Instant
 import java.time.ZoneId
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -15,8 +17,9 @@ import org.onebusaway.pocket.model.ResourceStrings
 import org.onebusaway.pocket.model.RiderFormats
 import org.onebusaway.pocket.model.StopWidgetContent
 import org.onebusaway.pocket.model.StopWidgetTimeline
+import org.onebusaway.pocket.model.WidgetRefreshResult
 import org.onebusaway.pocket.model.WidgetSync
-import org.onebusaway.pocket.model.retaining
+import org.onebusaway.pocket.model.afterRefresh
 import org.onebusaway.pocket.service.LivePocketService
 import org.onebusaway.pocket.service.SavedStops
 import org.onebusaway.pocket.service.SharedPreferencesStore
@@ -43,48 +46,63 @@ object WidgetData {
     private val syncLock = Mutex()
 
     /** Fetches once, then publishes a replacement snapshot for any pending redraw. */
-    suspend fun sync(context: Context, id: Int) {
-        load(context, id, force = true)
-    }
-
-    private suspend fun load(context: Context, id: Int, force: Boolean): WidgetSync = withContext(Dispatchers.IO) {
-        val selection = selection(context, id)
-        val prefs = choices(context)
-        fun cached() = prefs.getString(snapshotKey(id), null)?.let { decode(it, selection.key) }
-        if (!force) cached()?.let { return@withContext it }
+    suspend fun sync(context: Context, id: Int): Unit = withContext(Dispatchers.IO) {
         syncLock.withLock {
-            val previous = cached()
-            if (!force && previous != null) return@withLock previous
-            val pocket = runCatching { Pocket.reader(sharedDir(context).path) }.getOrNull()
-            val fresh = try {
-                StopWidgetTimeline(
-                    pocket?.let(::LivePocketService), selection.saved, ResourceStrings(context), RiderFormats.device(context),
-                ).sync(selection.chosen, Instant.now(), Instant::now)
-            } finally {
-                pocket?.close()
+            val selection = selection(context, id)
+            val prefs = choices(context)
+            val previous = cached(context, id, selection.key)?.sync as? WidgetSync.Snapshot
+            val result = try {
+                Pocket.reader(sharedDir(context).path).use { pocket ->
+                    StopWidgetTimeline(
+                        LivePocketService(pocket), selection.saved, ResourceStrings(context), RiderFormats.device(context),
+                    ).sync(selection.chosen, Instant.now(), Instant::now).afterRefresh(previous)
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                WidgetRefreshResult(previous, failed = true)
             }
-            val result = fresh.retaining(previous as? WidgetSync.Snapshot)
-            if (result !== previous && selection == selection(context, id)) {
+            ensureActive()
+            if (selection.key == selection(context, id).key) {
                 prefs.edit().putString(snapshotKey(id), encode(result, selection.key)).apply()
             }
-            result
         }
     }
 
-    /** Countdown redraws read only the snapshot. A brand-new widget syncs once to prime it. */
-    suspend fun content(context: Context, appWidgetId: Int): StopWidgetContent {
-        val snapshot = load(context, appWidgetId, force = false)
-        val frame = StopWidgetTimeline.render(snapshot, Instant.now(), ResourceStrings(context), RiderFormats.device(context))
-        WidgetRefresh.countdown(context, appWidgetId, frame.nextChange)
-        return frame.content
+    internal data class Display(
+        val content: StopWidgetContent?,
+        val failed: Boolean,
+        val refreshing: Boolean,
+        val foundNothing: Boolean,
+    )
+
+    /** The launcher and the countdown worker only read the saved snapshot. */
+    internal suspend fun content(context: Context, appWidgetId: Int): Display = withContext(Dispatchers.IO) {
+        val selection = selection(context, appWidgetId)
+        val result = cached(context, appWidgetId, selection.key)
+        val frame = result?.sync?.let {
+            StopWidgetTimeline.render(it, Instant.now(), ResourceStrings(context), RiderFormats.device(context))
+        }
+        WidgetRefresh.countdown(context, appWidgetId, frame?.nextChange)
+        Display(
+            frame?.content ?: StopWidgetContent.NoSavedStops.takeIf { selection.saved.isEmpty() },
+            result?.failed == true,
+            WidgetRefresh.isRefreshing(appWidgetId),
+            frame?.foundNothing == true,
+        )
     }
+
+    private fun cached(context: Context, id: Int, selectionKey: String) =
+        choices(context).getString(snapshotKey(id), null)?.let { decode(it, selectionKey) }
 
     // Disposable, versioned cache: keep the exact timestamps and arrival statuses, not localized labels.
     private fun snapshotKey(id: Int) = "widget-snapshot-v1.$id"
 
-    private fun encode(sync: WidgetSync, selectionKey: String): String = JSONObject().apply {
+    private fun encode(result: WidgetRefreshResult, selectionKey: String): String = JSONObject().apply {
         put("selection", selectionKey)
-        when (sync) {
+        put("failed", result.failed)
+        when (val sync = result.sync) {
+            null -> Unit
             is WidgetSync.Snapshot -> {
                 val codec = FfiConverterSequenceTypeStopArrivals
                 val bytes = ByteBuffer.allocate(codec.allocationSize(sync.boards).toInt())
@@ -103,21 +121,27 @@ object WidgetData {
         }
     }.toString()
 
-    private fun decode(value: String, selectionKey: String): WidgetSync? = runCatching {
+    private fun decode(value: String, selectionKey: String): WidgetRefreshResult? = runCatching {
         val json = JSONObject(value)
         if (json.getString("selection") != selectionKey) return null
-        if (json.has("boards")) {
+        val sync = if (json.has("boards")) {
             val bytes = ByteBuffer.wrap(Base64.decode(json.getString("boards"), Base64.NO_WRAP))
             val boards = FfiConverterSequenceTypeStopArrivals.read(bytes)
             require(boards.isNotEmpty() && !bytes.hasRemaining())
             WidgetSync.Snapshot(boards, ZoneId.of(json.getString("zone")), Instant.ofEpochMilli(json.getLong("syncedAt")))
-        } else WidgetSync.Message(when (json.getString("message")) {
+        } else if (json.has("message")) WidgetSync.Message(when (json.getString("message")) {
             "setup" -> StopWidgetContent.NotSetUp
             "save" -> StopWidgetContent.NoSavedStops
             "gone" -> StopWidgetContent.Gone(json.getString("stop"))
             "unavailable" -> StopWidgetContent.Unavailable(json.getString("stop"))
             else -> error("Unknown widget message")
-        })
+        }) else null
+        if (json.has("failed")) {
+            WidgetRefreshResult(sync, json.getBoolean("failed"))
+        } else {
+            // Older versions could save a timetable fallback after a failed realtime check.
+            sync?.afterRefresh(null) ?: WidgetRefreshResult(null)
+        }
     }.getOrNull()
 
     // Each widget has its own selection. Preserve existing single-stop choices.

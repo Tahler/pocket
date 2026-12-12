@@ -55,7 +55,7 @@ All of it is under `app/src/main/java/org/onebusaway/pocket/`.
 
 In the widget's settings (`ChooseStopActivity`), pick one or more saved stops. The scrollable board shows up to two upcoming departures per line at each selected platform. Platforms with the same stop name share a heading, and their departures are sorted by soonest. Tapping a departure opens its stop in the app (`obapocket://stop?id=…`, handled by `MainActivity`). The widget reads the shared schedule without writing to it (`StopWidgetTimeline` and `Pocket.reader`).
 
-`WidgetRefresh` syncs the feed every 15 minutes through WorkManager and requests a sync when saved stops or the schedule change. Between syncs, a separate one-shot redraw uses cached departure times to update the minute labels and remove expired rows. Android can delay that redraw; when it runs, it counts from the actual current time. A failed real-time refresh keeps the previous predictions and their “Synced” timestamp. Widgets without real-time data say “Schedule only.”
+Tap the widget’s refresh timestamp (or **Find upcoming departures** on an empty widget) to check the feed. Between checks, WorkManager redraws the widget from cached departure times to update the minute labels and remove expired rows. Android can delay that redraw; when it runs, it counts from the actual current time. A failed refresh keeps the previous predictions and timestamp. A widget using a timetable without a real-time feed says “Schedule only.”
 
 ### Strings and translations
 

@@ -32,7 +32,7 @@ sealed interface StopWidgetContent {
     data class Board(val board: StopWidgetBoard) : StopWidgetContent
 
     /** Multiple platforms, grouped by their displayed stop name. */
-    data class Grouped(val groups: List<StopWidgetGroup>, val status: String) : StopWidgetContent
+    data class Grouped(val groups: List<StopWidgetGroup>, val asOf: String, val isLive: Boolean) : StopWidgetContent
 
     /** Where a tap goes: the stop on the map, or (null) just the app. */
     val link: String?
@@ -59,8 +59,6 @@ data class StopWidgetBoard(
     val isLive: Boolean,
     /** When this snapshot was fetched ("8:52 PM"), independent of the countdowns. */
     val asOf: String,
-    /** "Synced 8:52 PM", or "Schedule only" without real-time. */
-    val status: String,
 )
 
 internal sealed interface WidgetSync {
@@ -70,15 +68,22 @@ internal sealed interface WidgetSync {
     }
 }
 
-/** A failed realtime sync must not overwrite the last successful predictions or their timestamp. */
-internal fun WidgetSync.retaining(previous: WidgetSync.Snapshot?): WidgetSync = when {
-    previous == null -> this
-    this is WidgetSync.Message && content is StopWidgetContent.Unavailable -> previous
-    this is WidgetSync.Snapshot && previous.isLive && boards.any { it.realtime is RealtimeStatus.Unavailable } -> previous
-    else -> this
+internal data class WidgetRefreshResult(val sync: WidgetSync?, val failed: Boolean = false)
+
+/** A failed refresh keeps the last usable snapshot, even if its departures have expired. */
+internal fun WidgetSync.afterRefresh(previous: WidgetSync.Snapshot?): WidgetRefreshResult {
+    val failed = when (this) {
+        is WidgetSync.Message -> content is StopWidgetContent.Unavailable
+        is WidgetSync.Snapshot -> boards.any { it.realtime is RealtimeStatus.Unavailable }
+    }
+    return if (failed) WidgetRefreshResult(previous, failed = true) else WidgetRefreshResult(this)
 }
 
-internal data class WidgetFrame(val content: StopWidgetContent, val nextChange: Instant? = null)
+internal data class WidgetFrame(
+    val content: StopWidgetContent,
+    val nextChange: Instant? = null,
+    val foundNothing: Boolean = false,
+)
 
 /**
  * Builds what the widget shows, from the shared schedule (read-only) and
@@ -136,7 +141,6 @@ class StopWidgetTimeline(
             val boards = sync.boards
             val formatter = ArrivalFormatter(sync.zone, strings, formats)
             val asOf = formatter.time(sync.syncedAt.epochSecond)
-            val label = if (sync.isLive) strings.get(R.string.widget_as_of, asOf) else strings.get(R.string.agencies_schedule_only)
             val upcoming = boards.associate { it.stopId to upcoming(it.arrivals, now) }
             val nextChange = upcoming.values.asSequence().flatten().minOfOrNull { item ->
                 // Half-minutes round away from zero in the core. For a positive
@@ -146,12 +150,13 @@ class StopWidgetTimeline(
                 } else 30
                 Instant.ofEpochSecond(item.departureTime + offset)
             }
-            return WidgetFrame(boardContent(boards, upcoming, formatter, sync.isLive, asOf, label), nextChange)
+            val foundNothing = nextChange == null && boards.all { upcoming(it.arrivals, sync.syncedAt).isEmpty() }
+            return WidgetFrame(boardContent(boards, upcoming, formatter, sync.isLive, asOf), nextChange, foundNothing)
         }
 
         private fun boardContent(
             boards: List<StopArrivals>, upcoming: Map<String, List<ArrivalItem>>, formatter: ArrivalFormatter,
-            isLive: Boolean, asOf: String, label: String,
+            isLive: Boolean, asOf: String,
         ): StopWidgetContent {
             if (boards.size > 1) {
                 val groups = boards.groupBy { it.stopName }.map { (name, stops) ->
@@ -163,7 +168,7 @@ class StopWidgetTimeline(
                     (firstComing?.departureTime ?: Long.MAX_VALUE) to
                         StopWidgetGroup(name, stops.first().stopId, departures)
                 }.sortedBy { it.first }.map { it.second }
-                return StopWidgetContent.Grouped(groups, label)
+                return StopWidgetContent.Grouped(groups, asOf, isLive)
             }
             val board = boards.single()
             return StopWidgetContent.Board(
@@ -173,7 +178,6 @@ class StopWidgetTimeline(
                     rows = upcoming.getValue(board.stopId).map(formatter::row),
                     isLive = isLive,
                     asOf = asOf,
-                    status = label,
                 ),
             )
         }

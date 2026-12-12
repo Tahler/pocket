@@ -94,7 +94,7 @@ class ChooseStopActivity : ComponentActivity() {
                     scope.launch {
                         WidgetData.choose(this@ChooseStopActivity, appWidgetId, stopIds)
                         val glanceId = GlanceAppWidgetManager(this@ChooseStopActivity).getGlanceIdBy(appWidgetId)
-                        StopWidget.refresh(this@ChooseStopActivity, glanceId)
+                        StopWidget.redraw(this@ChooseStopActivity, glanceId)
                         setResult(Activity.RESULT_OK, result)
                         finish()
                     }

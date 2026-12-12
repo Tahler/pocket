@@ -1,6 +1,5 @@
 package org.onebusaway.pocket.widget
 
-import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.Composable
@@ -33,6 +32,7 @@ import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionStartActivity
+import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.appWidgetBackground
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.lazy.LazyColumn
@@ -54,6 +54,7 @@ import androidx.glance.semantics.contentDescription
 import androidx.glance.semantics.semantics
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
+import androidx.glance.text.TextAlign
 import androidx.glance.text.TextDecoration
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
@@ -98,16 +99,6 @@ class StopWidget : GlanceAppWidget() {
     companion object {
         private val REFRESHED = longPreferencesKey("refreshed")
 
-        /** Reads every widget's stop again and redraws it. */
-        suspend fun refresh(context: Context) {
-            GlanceAppWidgetManager(context).getGlanceIds(StopWidget::class.java).forEach { refresh(context, it) }
-        }
-
-        suspend fun refresh(context: Context, id: GlanceId) {
-            WidgetData.sync(context, GlanceAppWidgetManager(context).getAppWidgetId(id))
-            redraw(context, id)
-        }
-
         suspend fun redraw(context: Context, id: GlanceId) {
             updateAppWidgetState(context, id) { it[REFRESHED] = System.nanoTime() }
             StopWidget().update(context, id)
@@ -120,24 +111,12 @@ class StopWidget : GlanceAppWidget() {
 class StopWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = StopWidget()
 
-    override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        super.onUpdate(context, appWidgetManager, appWidgetIds)
-        WidgetRefresh.schedule(context)
-    }
-
-    override fun onEnabled(context: Context) {
-        super.onEnabled(context)
-        WidgetRefresh.schedule(context)
-    }
-
-    override fun onDisabled(context: Context) {
-        super.onDisabled(context)
-        WidgetRefresh.cancel(context)
-    }
-
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
         super.onDeleted(context, appWidgetIds)
-        appWidgetIds.forEach { WidgetRefresh.countdown(context, it, null) }
+        appWidgetIds.forEach {
+            WidgetRefresh.countdown(context, it, null)
+            WidgetRefresh.cancelManual(context, it)
+        }
         WidgetData.forget(context, appWidgetIds)
     }
 }
@@ -150,37 +129,110 @@ private val background = both(LightPocketColors.card, DarkPocketColors.card)
 private val primary = both(Color.Black, Color.White)
 private val secondary = both(LightPocketColors.secondaryText, DarkPocketColors.secondaryText)
 private val accent = both(LightPocketColors.pin, DarkPocketColors.pin)
+private val buttonFill = both(LightPocketColors.brandFill, DarkPocketColors.brandFill)
+private val buttonText = both(LightPocketColors.onBrandFill, DarkPocketColors.onBrandFill)
+private val buttonBusyFill = both(LightPocketColors.panel, DarkPocketColors.panel)
 
 @Composable
-fun StopWidgetView(content: StopWidgetContent) {
+private fun StopWidgetView(display: WidgetData.Display) {
     val context = LocalContext.current
-    val tap = content.link?.let { link ->
-        Intent(Intent.ACTION_VIEW, link.toUri(), context, MainActivity::class.java)
-    } ?: Intent(context, MainActivity::class.java)
+    val content = display.content
+    val groups = when (content) {
+        is StopWidgetContent.Board -> listOf(
+            StopWidgetGroup(content.board.title, content.board.stopId, content.board.rows.map { StopWidgetDeparture(content.board.stopId, it) }),
+        )
+        is StopWidgetContent.Grouped -> content.groups
+        else -> emptyList()
+    }
+    val hasDepartures = groups.any { it.departures.isNotEmpty() }
+    val refreshScreen = groups.isNotEmpty() || display.failed || content == null
+    val backgroundAction = when {
+        refreshScreen && !hasDepartures && !display.refreshing -> GlanceModifier.clickable(actionRunCallback<RefreshDeparturesAction>())
+        !refreshScreen -> GlanceModifier.clickable(actionStartActivity(Intent(context, MainActivity::class.java)))
+        else -> GlanceModifier
+    }
     Box(
         GlanceModifier
             .fillMaxSize()
             .appWidgetBackground()
             .cornerRadius(16.dp)
             .background(background)
-            .clickable(actionStartActivity(tap))
+            .then(backgroundAction)
             .padding(12.dp),
     ) {
-        when (content) {
-            is StopWidgetContent.Board -> {
-                val board = content.board
-                val group = StopWidgetGroup(board.title, board.stopId, board.rows.map { StopWidgetDeparture(board.stopId, it) })
-                GroupedBoard(listOf(group), board.status)
+        when {
+            hasDepartures -> {
+                val (asOf, live) = when (content) {
+                    is StopWidgetContent.Board -> content.board.asOf to content.board.isLive
+                    is StopWidgetContent.Grouped -> content.asOf to content.isLive
+                    else -> error("Departures require a board")
+                }
+                GroupedBoard(groups, asOf, live, display)
             }
-            is StopWidgetContent.Grouped -> GroupedBoard(content.groups, content.status)
-            StopWidgetContent.NotSetUp -> WidgetMessage(context.getString(R.string.widget_not_set_up))
-            StopWidgetContent.NoSavedStops -> WidgetMessage(context.getString(R.string.widget_no_saved_stops))
-            is StopWidgetContent.Unavailable -> WidgetMessage(context.getString(R.string.my_stops_failed))
-            is StopWidgetContent.Gone -> WidgetMessage(
+            refreshScreen -> RefreshScreen(display)
+            content == StopWidgetContent.NotSetUp -> WidgetMessage(context.getString(R.string.widget_not_set_up))
+            content == StopWidgetContent.NoSavedStops -> WidgetMessage(context.getString(R.string.widget_no_saved_stops))
+            content is StopWidgetContent.Gone -> WidgetMessage(
                 context.getString(R.string.my_stops_gone),
                 title = context.getString(R.string.stop_number, content.stopId),
             )
         }
+    }
+}
+
+@Composable
+private fun RefreshScreen(display: WidgetData.Display) {
+    val context = LocalContext.current
+    val label = when {
+        display.refreshing -> R.string.widget_refreshing
+        display.failed -> R.string.widget_try_again
+        else -> R.string.widget_find_departures
+    }
+    val message = when {
+        display.refreshing -> null
+        display.failed -> R.string.widget_refresh_error
+        display.foundNothing -> R.string.widget_no_upcoming_departures
+        else -> null
+    }
+    Column(
+        GlanceModifier.fillMaxSize(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (message != null) {
+            Text(context.getString(message), style = TextStyle(fontSize = 12.sp, color = secondary, textAlign = TextAlign.Center))
+            Spacer(GlanceModifier.height(6.dp))
+        }
+        RefreshButton(
+            context.getString(label),
+            refreshing = display.refreshing,
+        )
+    }
+}
+
+@Composable
+private fun RefreshButton(
+    label: String,
+    refreshing: Boolean,
+    modifier: GlanceModifier = GlanceModifier,
+    compact: Boolean = false,
+) {
+    Box(
+        modifier
+            .cornerRadius(12.dp)
+            .background(if (refreshing) buttonBusyFill else buttonFill)
+            .padding(horizontal = if (compact) 10.dp else 12.dp, vertical = if (compact) 6.dp else 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            style = TextStyle(
+                fontSize = if (compact) 12.sp else 14.sp,
+                color = if (refreshing) secondary else buttonText,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+            ),
+        )
     }
 }
 
@@ -197,7 +249,7 @@ private fun StopTitle(title: String, size: TextUnit) {
 
 /** Keep the refresh timestamp visible while scrolling through departures. */
 @Composable
-private fun GroupedBoard(groups: List<StopWidgetGroup>, status: String) {
+private fun GroupedBoard(groups: List<StopWidgetGroup>, asOf: String, isLive: Boolean, display: WidgetData.Display) {
     val context = LocalContext.current
     val compact = LocalSize.current.width < StopWidget.WIDE_WIDTH
     fun openStop(stopId: String) = actionStartActivity(
@@ -225,7 +277,34 @@ private fun GroupedBoard(groups: List<StopWidgetGroup>, status: String) {
                 }
             }
         }
-        Text(status, style = TextStyle(fontSize = 10.sp, color = secondary), maxLines = if (compact) 2 else 1)
+        Row(
+            GlanceModifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalAlignment = Alignment.End,
+        ) {
+            if (display.failed && !display.refreshing) {
+                Text(
+                    context.getString(R.string.widget_refresh_failed),
+                    modifier = GlanceModifier.defaultWeight(),
+                    style = TextStyle(fontSize = 10.sp, color = secondary),
+                )
+            } else if (!isLive && !display.refreshing) {
+                Text(
+                    context.getString(R.string.agencies_schedule_only),
+                    modifier = GlanceModifier.defaultWeight(),
+                    style = TextStyle(fontSize = 10.sp, color = secondary),
+                )
+            }
+            val refresh = if (display.refreshing) GlanceModifier else GlanceModifier
+                .clickable(actionRunCallback<RefreshDeparturesAction>())
+                .semantics { contentDescription = context.getString(R.string.widget_refresh_spoken, asOf) }
+            RefreshButton(
+                if (display.refreshing) context.getString(R.string.widget_refreshing) else "↻ $asOf",
+                refreshing = display.refreshing,
+                modifier = refresh,
+                compact = true,
+            )
+        }
     }
 }
 
