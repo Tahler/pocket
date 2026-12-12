@@ -100,7 +100,10 @@ private struct SmallBoard: View {
     }
 
     private func minutes(_ row: ArrivalRow) -> some View {
-        MinutesText(row: row, numberFont: .title.weight(.semibold), unitFont: .caption.weight(.medium))
+        MinutesText(
+            row: row, numberFont: .title.weight(.semibold), unitFont: .caption.weight(.medium),
+            color: .secondaryText
+        )
     }
 
     private func buses(_ first: ArrivalRow, _ next: [ArrivalRow]) -> some View {
@@ -121,7 +124,7 @@ private struct SmallBoard: View {
                 }
                 Text(first.status)
                     .font(.caption2.weight(.medium))
-                    .foregroundStyle(Color.tone(first.tone))
+                    .foregroundStyle(Color.secondaryText)
                     .lineLimit(1)
             }
             .accessibilityElement(children: .ignore)
@@ -137,7 +140,7 @@ private struct SmallBoard: View {
                     Text(row.minutes)
                         .font(.caption2.weight(.semibold))
                         .monospacedDigit()
-                        .foregroundStyle(Color.tone(row.minutesTone))
+                        .foregroundStyle(Color.secondaryText)
                         .lineLimit(1)
                         .fixedSize()
                 }
@@ -210,7 +213,10 @@ private struct MediumBoard: View {
                         .foregroundStyle(row.isCanceled ? Color.secondaryText : Color.primary)
                         .lineLimit(1)
                     Spacer(minLength: 4)
-                    MinutesText(row: row, numberFont: .headline, unitFont: .caption.weight(.medium))
+                    MinutesText(
+                        row: row, numberFont: .headline, unitFont: .caption.weight(.medium),
+                        color: .secondaryText
+                    )
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(row.accessibilityLabel)

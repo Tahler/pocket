@@ -60,7 +60,6 @@ import androidx.glance.unit.ColorProvider
 import org.onebusaway.pocket.MainActivity
 import org.onebusaway.pocket.R
 import org.onebusaway.pocket.model.ArrivalRow
-import org.onebusaway.pocket.model.ArrivalTone
 import org.onebusaway.pocket.model.ArrivalWindow
 import org.onebusaway.pocket.model.PocketLink
 import org.onebusaway.pocket.model.ResourceStrings
@@ -151,8 +150,6 @@ private val background = both(LightPocketColors.card, DarkPocketColors.card)
 private val primary = both(Color.Black, Color.White)
 private val secondary = both(LightPocketColors.secondaryText, DarkPocketColors.secondaryText)
 private val accent = both(LightPocketColors.pin, DarkPocketColors.pin)
-
-private fun tone(tone: ArrivalTone) = both(LightPocketColors.tone(tone), DarkPocketColors.tone(tone))
 
 @Composable
 fun StopWidgetView(content: StopWidgetContent) {
@@ -268,13 +265,12 @@ private fun RouteBadge(row: ArrivalRow) {
     }
 }
 
-/** "4 min", with the number large, in the row's colour. */
+/** "4 min", with the number large. */
 @Composable
 private fun Minutes(row: ArrivalRow, numberSize: TextUnit, unitSize: TextUnit) {
-    val color = tone(row.minutesTone)
     val number = row.minutesNumber
     if (number == null) {
-        Text(row.minutes, style = TextStyle(fontSize = numberSize, fontWeight = FontWeight.Bold, color = color), maxLines = 1)
+        Text(row.minutes, style = TextStyle(fontSize = numberSize, fontWeight = FontWeight.Bold, color = secondary), maxLines = 1)
         return
     }
     // The unit may come before or after the number in the translated text.
@@ -282,9 +278,9 @@ private fun Minutes(row: ArrivalRow, numberSize: TextUnit, unitSize: TextUnit) {
     val before = if (at > 0) row.minutes.substring(0, at).trim() else ""
     val after = if (at >= 0) row.minutes.substring(at + number.length).trim() else ""
     Row(verticalAlignment = Alignment.Bottom) {
-        if (before.isNotEmpty()) Text("$before ", style = TextStyle(fontSize = unitSize, fontWeight = FontWeight.Medium, color = color), maxLines = 1)
-        Text(number, style = TextStyle(fontSize = numberSize, fontWeight = FontWeight.Bold, color = color), maxLines = 1)
-        if (after.isNotEmpty()) Text(" $after", style = TextStyle(fontSize = unitSize, fontWeight = FontWeight.Medium, color = color), maxLines = 1)
+        if (before.isNotEmpty()) Text("$before ", style = TextStyle(fontSize = unitSize, fontWeight = FontWeight.Medium, color = secondary), maxLines = 1)
+        Text(number, style = TextStyle(fontSize = numberSize, fontWeight = FontWeight.Bold, color = secondary), maxLines = 1)
+        if (after.isNotEmpty()) Text(" $after", style = TextStyle(fontSize = unitSize, fontWeight = FontWeight.Medium, color = secondary), maxLines = 1)
     }
 }
 

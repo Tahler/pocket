@@ -63,11 +63,12 @@ struct MinutesText: View {
     let row: ArrivalRow
     let numberFont: Font
     let unitFont: Font
+    var color: Color? = nil
 
     var body: some View {
         Text(styled)
             .monospacedDigit()
-            .foregroundStyle(Color.tone(row.minutesTone))
+            .foregroundStyle(color ?? Color.tone(row.minutesTone))
             .lineLimit(1)
             .fixedSize()
     }
