@@ -4,7 +4,6 @@ import android.Manifest
 import android.app.Activity
 import android.appwidget.AppWidgetManager
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
@@ -114,20 +113,8 @@ class ChooseStopActivity : ComponentActivity() {
                         finish()
                     }
                 }
-                val background = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-                    finishWith(nearby = true)
-                }
-                fun requestBackgroundOrFinish() {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
-                        LocationPermission.hasPermission(this@ChooseStopActivity) && !WidgetLocation.isAllowed(this@ChooseStopActivity)
-                    ) {
-                        background.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-                    } else {
-                        finishWith(nearby = true)
-                    }
-                }
                 val foreground = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-                    requestBackgroundOrFinish()
+                    finishWith(nearby = true)
                 }
                 ChooseStopScreen(
                     choices, selected, nearby, saving,
@@ -139,7 +126,7 @@ class ChooseStopActivity : ComponentActivity() {
                     onDone = {
                         when {
                             !nearby -> finishWith(nearby = false)
-                            LocationPermission.hasPermission(this@ChooseStopActivity) -> requestBackgroundOrFinish()
+                            LocationPermission.hasPermission(this@ChooseStopActivity) -> finishWith(nearby = true)
                             else -> foreground.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
                         }
                     },
@@ -186,7 +173,7 @@ class ChooseStopActivity : ComponentActivity() {
                         color = pocketColors.secondaryText,
                         modifier = Modifier.padding(horizontal = 16.dp),
                     )
-                    if (onOpenSettings != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    if (onOpenSettings != null) {
                         Text(
                             stringResource(R.string.widget_nearby_location_detail),
                             color = pocketColors.secondaryText,

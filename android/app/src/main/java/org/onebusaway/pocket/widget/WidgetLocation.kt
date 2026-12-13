@@ -1,12 +1,9 @@
 package org.onebusaway.pocket.widget
 
-import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
-import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
-import android.os.Build
 import android.os.CancellationSignal
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
@@ -19,11 +16,7 @@ import org.onebusaway.pocket.model.WidgetPosition
 import org.onebusaway.pocket.ui.map.LocationPermission
 
 internal object WidgetLocation {
-    // Refreshes are requested from the launcher and run in a worker.
-    fun isAllowed(context: Context): Boolean = LocationPermission.hasPermission(context) &&
-        (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
-            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION) ==
-                PackageManager.PERMISSION_GRANTED)
+    fun isAllowed(context: Context): Boolean = LocationPermission.hasPermission(context)
 
     @SuppressLint("MissingPermission")
     suspend fun find(context: Context): WidgetPosition? {

@@ -2,10 +2,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Background access is only requested when the rider enables Nearby in a widget. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
-    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
 
     <application
         android:name=".PocketApplication"
@@ -32,6 +32,11 @@
                 <data android:scheme="obapocket" android:host="stop" />
             </intent-filter>
         </activity>
+
+        <service
+            android:name=".widget.NearbyRefreshService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
 
         <!-- The home screen widget: a saved stop's next buses. -->
         <receiver

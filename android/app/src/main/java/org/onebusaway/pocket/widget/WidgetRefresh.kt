@@ -1,6 +1,7 @@
 package org.onebusaway.pocket.widget
 
 import android.content.Context
+import android.content.Intent
 import androidx.glance.GlanceId
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.action.ActionCallback
@@ -11,6 +12,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import org.onebusaway.pocket.model.WidgetPosition
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.TimeUnit
@@ -34,6 +36,21 @@ object WidgetRefresh {
     }
 
     internal fun manual(context: Context, id: Int) {
+        // Start during the tap: a deferred worker can't use while-in-use location.
+        if (WidgetData.isNearby(context, id) && WidgetLocation.isAllowed(context)) {
+            val intent = Intent(context, NearbyRefreshService::class.java).putExtra(WIDGET_ID, id)
+            try {
+                if (context.startForegroundService(intent) != null) return
+            } catch (_: IllegalStateException) {
+                // Android declined the start. Publish an unavailable result below.
+            } catch (_: SecurityException) {
+                // Permission may have changed since the tap.
+            }
+        }
+        enqueueWorker(context, id)
+    }
+
+    internal fun enqueueWorker(context: Context, id: Int) {
         WorkManager.getInstance(context).enqueueUniqueWork(
             manualName(id), ExistingWorkPolicy.KEEP,
             OneTimeWorkRequestBuilder<ManualRefreshWorker>().setInputData(workDataOf(WIDGET_ID to id)).build(),
@@ -44,11 +61,13 @@ object WidgetRefresh {
         WorkManager.getInstance(context).cancelUniqueWork(manualName(id))
     }
 
-    internal suspend fun sync(context: Context, id: Int, glanceId: GlanceId) {
-        refreshing.add(id)
+    internal suspend fun sync(
+        context: Context, id: Int, glanceId: GlanceId, locate: suspend () -> WidgetPosition? = { null },
+    ) {
+        if (!refreshing.add(id)) return
         try {
             StopWidget.redraw(context, glanceId)
-            WidgetData.sync(context, id)
+            WidgetData.sync(context, id, locate)
         } finally {
             refreshing.remove(id)
         }
@@ -103,7 +122,7 @@ class CountdownWorker(context: Context, params: WorkerParameters) : CoroutineWor
     }
 }
 
-private suspend fun findWidget(context: Context, id: Int): GlanceId? =
+internal suspend fun findWidget(context: Context, id: Int): GlanceId? =
     GlanceAppWidgetManager(context).let { manager ->
         manager.getGlanceIds(StopWidget::class.java).firstOrNull { manager.getAppWidgetId(it) == id }
     }

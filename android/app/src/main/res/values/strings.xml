@@ -345,7 +345,8 @@
     <string name="widget_find_departures" translatable="false">↻ Find upcoming departures</string>
     <string name="widget_nearby_stops" translatable="false">Nearby stops</string>
     <string name="widget_nearby_detail" translatable="false">Show up to two stops with upcoming departures within 2 km, or the nearest one within 10 km. Your location is checked when you refresh.</string>
-    <string name="widget_nearby_location_detail" translatable="false">To refresh from the home screen, choose “Allow all the time” in the app’s location permissions.</string>
+    <string name="widget_nearby_location_detail" translatable="false">Allow location access while using the app to refresh Nearby stops from the home screen.</string>
+    <string name="widget_nearby_refreshing" translatable="false">Refreshing nearby stops…</string>
     <string name="widget_location_settings" translatable="false">Open app settings</string>
     <string name="widget_nearby_location_permission" translatable="false">Tap to set up location access for Nearby stops.</string>
     <string name="widget_nearby_location_unavailable" translatable="false">Couldn’t find your location.</string>

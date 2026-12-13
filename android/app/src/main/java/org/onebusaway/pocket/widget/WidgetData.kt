@@ -17,6 +17,7 @@ import org.onebusaway.pocket.model.ResourceStrings
 import org.onebusaway.pocket.model.RiderFormats
 import org.onebusaway.pocket.model.StopWidgetContent
 import org.onebusaway.pocket.model.StopWidgetTimeline
+import org.onebusaway.pocket.model.WidgetPosition
 import org.onebusaway.pocket.model.WidgetRefreshResult
 import org.onebusaway.pocket.model.WidgetSync
 import org.onebusaway.pocket.model.afterRefresh
@@ -65,7 +66,7 @@ object WidgetData {
     private val syncLock = Mutex()
 
     /** Fetches once, then publishes a replacement snapshot for any pending redraw. */
-    suspend fun sync(context: Context, id: Int): Unit = withContext(Dispatchers.IO) {
+    internal suspend fun sync(context: Context, id: Int, locate: suspend () -> WidgetPosition?): Unit = withContext(Dispatchers.IO) {
         syncLock.withLock {
             val selection = selection(context, id)
             val prefs = choices(context)
@@ -79,7 +80,7 @@ object WidgetData {
                     val fresh = when {
                         !selection.nearby -> timeline.sync(selection.chosen, Instant.now(), Instant::now)
                         !WidgetLocation.isAllowed(context) -> WidgetSync.Message(StopWidgetContent.NearbyLocationPermission)
-                        else -> timeline.syncNearby({ WidgetLocation.find(context) }, Instant::now)
+                        else -> timeline.syncNearby(locate, Instant::now)
                     }
                     fresh.afterRefresh(previous)
                 }
@@ -109,7 +110,10 @@ object WidgetData {
             WidgetRefresh.countdown(context, appWidgetId, null)
             return@withContext Display(StopWidgetContent.NearbyLocationPermission, false, false, false)
         }
-        val result = cached(context, appWidgetId, selection.key)
+        // Ignore stale permission prompts once location access is granted.
+        val result = cached(context, appWidgetId, selection.key)?.takeUnless {
+            it.sync == WidgetSync.Message(StopWidgetContent.NearbyLocationPermission)
+        }
         val frame = result?.sync?.let {
             StopWidgetTimeline.render(it, Instant.now(), ResourceStrings(context), RiderFormats.device(context))
         }
