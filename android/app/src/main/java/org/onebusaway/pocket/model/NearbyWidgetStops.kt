@@ -11,7 +11,8 @@ import org.onebusaway.pocket.core.RealtimeStatus
 import org.onebusaway.pocket.core.StopArrivals
 import org.onebusaway.pocket.core.StopSummary
 import org.onebusaway.pocket.service.Bounds
-import org.onebusaway.pocket.service.PocketService
+import org.onebusaway.pocket.service.StopSource
+import org.onebusaway.pocket.service.feedId
 
 internal data class WidgetPosition(val lat: Double, val lon: Double) {
     fun distanceTo(other: WidgetPosition): Double {
@@ -46,7 +47,7 @@ internal data class WidgetPosition(val lat: Double, val lon: Double) {
 
 internal data class NearbyWidgetSelection(val groups: List<List<String>>, val fallbackMeters: Int? = null)
 
-internal class NearbyWidgetStops(private val service: PocketService, private val here: WidgetPosition) {
+internal class NearbyWidgetStops(private val service: StopSource, private val here: WidgetPosition) {
     data class Match(val groups: List<List<StopArrivals>>, val fallbackMeters: Int? = null, val failed: Boolean = false) {
         val selection get() = NearbyWidgetSelection(groups.map { group -> group.map { it.stopId } }, fallbackMeters)
     }
@@ -112,7 +113,8 @@ internal class NearbyWidgetStops(private val service: PocketService, private val
         // are enough useful groups, especially in the wider fallback area.
         for (batch in groups.chunked(32)) {
             val boards = service.arrivals(batch.flatten().map { it.stop.id }, now, ArrivalWindow.MINUTES)
-            if (boards.any { it.realtime is RealtimeStatus.Unavailable }) return Match(emptyList(), failed = true)
+            val unavailable = boards.filter { it.realtime is RealtimeStatus.Unavailable }
+            if (unavailable.isNotEmpty() && unavailable.size == boards.size) return Match(emptyList(), failed = true)
             val byId = boards.associateBy { it.stopId }
             for (platforms in batch) {
                 val services = mutableSetOf<Pair<String, String>>()
@@ -122,7 +124,7 @@ internal class NearbyWidgetStops(private val service: PocketService, private val
                         it.status != ArrivalStatus.Canceled && it.status != ArrivalStatus.Skipped &&
                             it.counted(now).minutesUntil >= 0
                     }
-                    upcoming.forEach { services.add(it.routeId to it.headsign) }
+                    upcoming.forEach { services.add((feedId(board.stopId) + it.routeId) to it.headsign) }
                     board.takeIf { upcoming.isNotEmpty() }
                 }
                 if (activeBoards.isEmpty()) continue

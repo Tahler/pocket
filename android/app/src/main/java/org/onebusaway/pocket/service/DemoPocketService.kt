@@ -26,6 +26,7 @@ import org.onebusaway.pocket.model.ScheduleAge
  */
 class DemoPocketService(setUp: Boolean = false, private val stepDelayMs: Long = 40) : PocketService {
     @Volatile private var isSetUp = setUp
+    private var config = PRESET
 
     @Volatile private var canceled = false
 
@@ -38,7 +39,7 @@ class DemoPocketService(setUp: Boolean = false, private val stepDelayMs: Long = 
 
     override suspend fun isSetUp(): Boolean = isSetUp
 
-    override suspend fun savedConfig(): FeedConfig? = if (isSetUp) PRESET else null
+    override suspend fun savedConfig(): FeedConfig? = if (isSetUp) config else null
 
     override suspend fun setup(config: FeedConfig, onProgress: (SetupProgress) -> Unit): FeedStatus {
         canceled = false
@@ -56,8 +57,9 @@ class DemoPocketService(setUp: Boolean = false, private val stepDelayMs: Long = 
         // Past building the map, setup finishes even if canceled.
         delay(stepDelayMs)
         onProgress(SetupProgress.RealtimeChecked(RealtimeStatus.Available))
+        this.config = config
         isSetUp = true
-        return status()
+        return feedStatus()
     }
 
     private suspend fun pause() {
@@ -69,7 +71,9 @@ class DemoPocketService(setUp: Boolean = false, private val stepDelayMs: Long = 
         canceled = true
     }
 
-    override suspend fun feedStatus(): FeedStatus = status()
+    override suspend fun feedStatus(): FeedStatus = status().copy(
+        config = config, agencyName = AGENCIES.find { it.config == config }?.name,
+    )
 
     override suspend fun mapRegion(): MapRegion = MapRegion(47.6100, -122.3380, 0.006, 0.006)
 

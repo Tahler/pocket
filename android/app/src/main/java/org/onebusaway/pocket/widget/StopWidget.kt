@@ -72,6 +72,7 @@ import org.onebusaway.pocket.model.ResourceStrings
 import org.onebusaway.pocket.model.StopWidgetContent
 import org.onebusaway.pocket.model.StopWidgetDeparture
 import org.onebusaway.pocket.model.StopWidgetGroup
+import org.onebusaway.pocket.service.rawStopId
 import org.onebusaway.pocket.ui.theme.DarkPocketColors
 import org.onebusaway.pocket.ui.theme.LightPocketColors
 
@@ -186,7 +187,7 @@ private fun StopWidgetView(display: WidgetData.Display, appWidgetId: Int) {
                 WidgetMessage(context.getString(R.string.widget_nearby_location_permission))
             content is StopWidgetContent.Gone -> WidgetMessage(
                 context.getString(R.string.my_stops_gone),
-                title = context.getString(R.string.stop_number, content.stopId),
+                title = context.getString(R.string.stop_number, rawStopId(content.stopId)),
             )
         }
     }

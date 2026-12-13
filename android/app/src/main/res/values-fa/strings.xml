@@ -159,6 +159,10 @@
     <string name="arrival_minutes">%1$s دقیقه</string>
     <string name="arrival_spoken">%1$s به مقصد %2$s، %3$s، %4$s</string>
     <string name="settings_feed_header">منبع داده</string>
+    <string name="add_feed">افزودن منبع داده</string>
+    <string name="remove_feed">حذف منبع داده</string>
+    <string name="remove_feed_message">این برنامه زمانی و ایستگاه‌های ذخیره‌شده آن از تلفن شما حذف شود؟</string>
+    <string name="feed_installed">این منبع داده از قبل روی نقشه شماست.</string>
     <string name="settings_your_agency">شرکت حمل‌ونقل شما</string>
     <string name="settings_realtime_not_checked">اطلاعات لحظه‌ای هنوز بررسی نشده است</string>
     <string name="settings_realtime_working_just_now">اطلاعات لحظه‌ای فعال است · همین حالا دریافت شد</string>

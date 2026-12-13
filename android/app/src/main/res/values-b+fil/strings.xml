@@ -159,6 +159,10 @@
     <string name="arrival_minutes">%1$s min</string>
     <string name="arrival_spoken">%1$s papuntang %2$s, %3$s, %4$s</string>
     <string name="settings_feed_header">Feed</string>
+    <string name="add_feed">Magdagdag ng feed</string>
+    <string name="remove_feed">Alisin ang feed</string>
+    <string name="remove_feed_message">Alisin sa telepono ang iskedyul na ito at ang mga naka-save na hintuan nito?</string>
+    <string name="feed_installed">Nasa mapa mo na ang feed na ito.</string>
     <string name="settings_your_agency">Iyong ahensya</string>
     <string name="settings_realtime_not_checked">Hindi pa nasusuri ang real-time</string>
     <string name="settings_realtime_working_just_now">Gumagana ang real-time · nakuha ngayon lang</string>

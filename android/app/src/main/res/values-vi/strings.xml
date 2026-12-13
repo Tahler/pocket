@@ -154,6 +154,10 @@
     <string name="arrival_minutes">%1$s phút</string>
     <string name="arrival_spoken">%1$s đi %2$s, %3$s, %4$s</string>
     <string name="settings_feed_header">Nguồn dữ liệu</string>
+    <string name="add_feed">Thêm nguồn dữ liệu</string>
+    <string name="remove_feed">Xóa nguồn dữ liệu</string>
+    <string name="remove_feed_message">Xóa lịch trình này và các điểm dừng đã lưu của lịch trình này khỏi điện thoại?</string>
+    <string name="feed_installed">Nguồn dữ liệu này đã có trên bản đồ của bạn.</string>
     <string name="settings_your_agency">Cơ quan vận tải của bạn</string>
     <string name="settings_realtime_not_checked">Chưa kiểm tra thời gian thực</string>
     <string name="settings_realtime_working_just_now">Thời gian thực hoạt động · vừa lấy</string>

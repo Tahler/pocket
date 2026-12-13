@@ -154,6 +154,10 @@
     <string name="arrival_minutes">%1$s 分鐘</string>
     <string name="arrival_spoken">%1$s，開往%2$s，%3$s，%4$s</string>
     <string name="settings_feed_header">資料來源</string>
+    <string name="add_feed">新增資料來源</string>
+    <string name="remove_feed">移除資料來源</string>
+    <string name="remove_feed_message">要從手機移除此時刻表及其已儲存的站點嗎？</string>
+    <string name="feed_installed">此資料來源已加入地圖。</string>
     <string name="settings_your_agency">您的客運業者</string>
     <string name="settings_realtime_not_checked">尚未檢查即時資料</string>
     <string name="settings_realtime_working_just_now">即時資料正常 · 剛剛取得</string>

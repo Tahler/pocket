@@ -251,6 +251,10 @@
 
     <!-- Settings -->
     <string name="settings_feed_header">Feed</string>
+    <string name="add_feed">Add Feed</string>
+    <string name="remove_feed">Remove Feed</string>
+    <string name="remove_feed_message">Remove this schedule and its saved stops from your phone?</string>
+    <string name="feed_installed">This feed is already on your map.</string>
     <!-- Stands in for the agency's name when the feed doesn't give one. -->
     <string name="settings_your_agency">Your agency</string>
     <string name="settings_realtime_not_checked">Real-time not checked yet</string>

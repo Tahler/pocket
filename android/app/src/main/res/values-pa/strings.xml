@@ -159,6 +159,10 @@
     <string name="arrival_minutes">%1$s ਮਿੰਟ</string>
     <string name="arrival_spoken">%1$s, %2$s ਵੱਲ, %3$s, %4$s</string>
     <string name="settings_feed_header">ਫੀਡ</string>
+    <string name="add_feed">ਫੀਡ ਜੋੜੋ</string>
+    <string name="remove_feed">ਫੀਡ ਹਟਾਓ</string>
+    <string name="remove_feed_message">ਕੀ ਇਸ ਸਮਾਂ-ਸਾਰਣੀ ਅਤੇ ਇਸ ਦੇ ਸੁਰੱਖਿਅਤ ਕੀਤੇ ਸਟਾਪਾਂ ਨੂੰ ਫ਼ੋਨ ਤੋਂ ਹਟਾਉਣਾ ਹੈ?</string>
+    <string name="feed_installed">ਇਹ ਫੀਡ ਤੁਹਾਡੇ ਨਕਸ਼ੇ ’ਤੇ ਪਹਿਲਾਂ ਹੀ ਹੈ।</string>
     <string name="settings_your_agency">ਤੁਹਾਡੀ ਏਜੰਸੀ</string>
     <string name="settings_realtime_not_checked">ਅਸਲ-ਸਮੇਂ ਦੀ ਅਜੇ ਜਾਂਚ ਨਹੀਂ ਹੋਈ</string>
     <string name="settings_realtime_working_just_now">ਅਸਲ-ਸਮਾਂ ਕੰਮ ਕਰ ਰਿਹਾ ਹੈ · ਹੁਣੇ ਪ੍ਰਾਪਤ ਕੀਤਾ</string>

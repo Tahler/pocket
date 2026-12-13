@@ -19,7 +19,9 @@ import org.onebusaway.pocket.core.StopArrivals
 import org.onebusaway.pocket.core.StopSummary
 import org.onebusaway.pocket.service.Bounds
 import org.onebusaway.pocket.service.KeyValueStore
-import org.onebusaway.pocket.service.PocketService
+import org.onebusaway.pocket.service.StopSource
+import org.onebusaway.pocket.service.feedId
+import org.onebusaway.pocket.service.rawStopId
 import org.onebusaway.pocket.service.SavedStops
 
 /** A point the map should move to (a search result the rider chose). */
@@ -39,7 +41,7 @@ data class BoardStop(
 
 /** The home screen: the stop map, search, the selected stop, and My Stops. */
 class MapModel(
-    private val service: PocketService,
+    private val service: StopSource,
     private val savedStops: SavedStops,
     private val formatter: ArrivalFormatter,
     private val scope: CoroutineScope,
@@ -111,6 +113,8 @@ class MapModel(
     }
 
     private val strings = formatter.strings
+    private var formatters = emptyMap<String, ArrivalFormatter>()
+    private fun formatterFor(id: String) = formatters[feedId(id)] ?: formatter
     private val _state = MutableStateFlow(State(boardStatus = strings.get(R.string.my_stops_none_saved), savedIds = savedStops.ids.value))
     val state: StateFlow<State> = _state.asStateFlow()
 
@@ -157,6 +161,9 @@ class MapModel(
 
     /** Where the map starts, and My Stops. */
     suspend fun load() {
+        formatters = orNull { service.timezones() }.orEmpty().mapValues { (_, zone) ->
+            runCatching { ArrivalFormatter(java.time.ZoneId.of(zone), strings, formatter.formats) }.getOrDefault(formatter)
+        }
         // Where the map was left, if that's in the agency's area; else the whole area.
         val agency = orNull { service.mapRegion() }
         val last = leftAt
@@ -313,7 +320,7 @@ class MapModel(
         selectionAsOf = asOf
         val realtime = board.realtime
         _state.update { current ->
-            val rows = board.arrivals.map(formatter::row)
+            val rows = board.arrivals.map(formatterFor(id)::row)
             val routes = rows.map { it.route }.distinct()
             current.copy(
                 selectedRows = rows,
@@ -400,7 +407,8 @@ class MapModel(
         if (asked.isEmpty()) return null
         val asOf = now()
         val fetched = try {
-            Fetched(service.arrivals(asked, asOf, ArrivalWindow.MINUTES), null, asOf)
+            val batch = service.batch(asked, asOf, ArrivalWindow.MINUTES)
+            Fetched(batch.boards, null, asOf, batch.failed)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -411,7 +419,7 @@ class MapModel(
     }
 
     /** A batch of times, or why it failed, and when it was asked. */
-    private class Fetched(val boards: List<StopArrivals>?, val failure: Exception?, val asOf: Instant)
+    private class Fetched(val boards: List<StopArrivals>?, val failure: Exception?, val asOf: Instant, val failed: Set<String> = emptySet())
 
     private fun showBoard(fetched: Fetched, ids: List<String>) {
         val asOf = fetched.asOf
@@ -435,14 +443,18 @@ class MapModel(
         // The list may have changed while loading.
         if (savedStops.ids.value != ids || asOf < boardAsOf) return
         boardAsOf = asOf
-        boardFailed = false
-        val entries = ids.map { entry(it, found[it]) }
+        boardFailed = ids.any { it in fetched.failed }
+        val entries = ids.map { id ->
+            if (id !in fetched.failed) entry(id, found[id]) else
+                _state.value.board.find { it.id == id } ?: BoardStop(id, stopNumber(rawStopId(id), strings), strings.get(R.string.my_stops_failed), emptyList())
+        }
         val live = ids.any { found[it]?.realtime == RealtimeStatus.Available }
         val time = formatter.time(asOf.epochSecond)
         _state.update {
             it.copy(
                 board = entries,
-                boardStatus = strings.get(if (live) R.string.my_stops_live else R.string.my_stops_scheduled, time),
+                boardStatus = if (boardFailed) strings.get(R.string.my_stops_failed) else
+                    strings.get(if (live) R.string.my_stops_live else R.string.my_stops_scheduled, time),
             )
         }
     }
@@ -456,7 +468,7 @@ class MapModel(
         if (arrivals == null) {
             return BoardStop(
                 id = id,
-                title = stopNumber(id, strings),
+                title = stopNumber(rawStopId(id), strings),
                 subtitle = strings.get(R.string.my_stops_gone),
                 rows = emptyList(),
                 isGone = true,
@@ -465,8 +477,8 @@ class MapModel(
         return BoardStop(
             id = id,
             title = arrivals.stopName,
-            subtitle = stopMeta(arrivals.stopCode ?: id, arrivals.direction, strings),
-            rows = arrivals.arrivals.map(formatter::row),
+            subtitle = stopMeta(arrivals.stopCode ?: rawStopId(id), arrivals.direction, strings),
+            rows = arrivals.arrivals.map(formatterFor(id)::row),
             alert = arrivals.alerts.firstOrNull()?.title,
         )
     }

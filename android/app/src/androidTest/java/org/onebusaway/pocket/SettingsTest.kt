@@ -62,4 +62,23 @@ class SettingsTest {
         assertEquals(AppModel.Screen.Welcome, app.model.state.value.screen)
         assertTrue(app.model.state.value.settings == null)
     }
+
+    @Test fun addAnotherAgencyThenRemoveOnlyTheOriginal() {
+        openSettings()
+        rule.onNodeWithTag("add-feed").performClick()
+        rule.waitForTag("agency-demo-ferry")
+        rule.onNodeWithTag("agency-demo-ferry").performClick()
+        rule.waitForTag("show-map")
+        rule.onNodeWithTag("show-map").performClick()
+        rule.waitForTag("settings")
+        rule.onNodeWithTag("settings").performClick()
+        rule.waitForTag("remove-feed-")
+        rule.onNodeWithText("Vashon Island Ferry", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("remove-feed-").performScrollTo().performClick()
+        rule.onNodeWithTag("confirm-start-over").performClick()
+        rule.waitUntil(5_000) { app.model.state.value.settings == null }
+        rule.onNodeWithTag("settings").performClick()
+        rule.waitForTag("change-agency")
+        rule.onNodeWithTag("agency-name", useUnmergedTree = true).assertTextContains("Vashon Island Ferry")
+    }
 }

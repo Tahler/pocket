@@ -154,6 +154,10 @@
     <string name="arrival_minutes">%1$s min</string>
     <string name="arrival_spoken">%1$s k ap ale %2$s, %3$s, %4$s</string>
     <string name="settings_feed_header">Fid</string>
+    <string name="add_feed">Ajoute yon fid</string>
+    <string name="remove_feed">Retire fid la</string>
+    <string name="remove_feed_message">Retire orè sa a ak arè ou te anrejistre ladan l yo sou telefòn ou?</string>
+    <string name="feed_installed">Fid sa a deja sou kat ou a.</string>
     <string name="settings_your_agency">Ajans ou a</string>
     <string name="settings_realtime_not_checked">Tan reyèl poko verifye</string>
     <string name="settings_realtime_working_just_now">Tan reyèl ap mache · resevwa kounye a la</string>

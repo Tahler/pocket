@@ -169,6 +169,10 @@
     <string name="arrival_minutes">%1$s min</string>
     <string name="arrival_spoken">%1$s do %2$s, %3$s, %4$s</string>
     <string name="settings_feed_header">Kanał danych</string>
+    <string name="add_feed">Dodaj kanał danych</string>
+    <string name="remove_feed">Usuń kanał danych</string>
+    <string name="remove_feed_message">Usunąć z telefonu ten rozkład jazdy i zapisane przystanki z tego rozkładu?</string>
+    <string name="feed_installed">Ten kanał danych jest już na mapie.</string>
     <string name="settings_your_agency">Twój przewoźnik</string>
     <string name="settings_realtime_not_checked">Dane w czasie rzeczywistym jeszcze niesprawdzone</string>
     <string name="settings_realtime_working_just_now">Dane w czasie rzeczywistym działają · pobrano przed chwilą</string>

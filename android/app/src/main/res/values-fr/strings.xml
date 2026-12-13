@@ -164,6 +164,10 @@
     <string name="arrival_minutes">%1$s min</string>
     <string name="arrival_spoken">%1$s vers %2$s, %3$s, %4$s</string>
     <string name="settings_feed_header">Flux</string>
+    <string name="add_feed">Ajouter un flux</string>
+    <string name="remove_feed">Supprimer le flux</string>
+    <string name="remove_feed_message">Supprimer ces horaires et les arrêts enregistrés associés de votre téléphone ?</string>
+    <string name="feed_installed">Ce flux figure déjà sur votre carte.</string>
     <string name="settings_your_agency">Votre réseau</string>
     <string name="settings_realtime_not_checked">Temps réel pas encore vérifié</string>
     <string name="settings_realtime_working_just_now">Temps réel actif · reçu à l’instant</string>

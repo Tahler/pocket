@@ -159,6 +159,10 @@
     <string name="arrival_minutes">daqiiqaa %1$s</string>
     <string name="arrival_spoken">%1$s gara %2$s, %3$s, %4$s</string>
     <string name="settings_feed_header">Madda odeeffannoo</string>
+    <string name="add_feed">Madda odeeffannoo dabali</string>
+    <string name="remove_feed">Madda odeeffannoo haqi</string>
+    <string name="remove_feed_message">Sagantaa kanaa fi buufataalee isaa kuufaman bilbila kee irraa haquu barbaaddaa?</string>
+    <string name="feed_installed">Maddi odeeffannoo kun kaartaa kee irra jira.</string>
     <string name="settings_your_agency">Dhaabbata kee</string>
     <string name="settings_realtime_not_checked">Yeroon qabatamaa ammallee hin mirkanoofne</string>
     <string name="settings_realtime_working_just_now">Yeroon qabatamaa hojjechaa jira · amma fudhatame</string>

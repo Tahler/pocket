@@ -159,6 +159,10 @@
     <string name="arrival_minutes">%1$s daq</string>
     <string name="arrival_spoken">%1$s oo u socda %2$s, %3$s, %4$s</string>
     <string name="settings_feed_header">Xogta</string>
+    <string name="add_feed">Ku dar il xogeed</string>
+    <string name="remove_feed">Ka saar isha xogta</string>
+    <string name="remove_feed_message">Jadwalkan iyo joogsiyadiisa kaydsan ma ka saartaa taleefankaaga?</string>
+    <string name="feed_installed">Ishan xogtu hore ayay ugu jirtay khariidaddaada.</string>
     <string name="settings_your_agency">Hay\'addaada</string>
     <string name="settings_realtime_not_checked">Waqtiga dhabta ah wali lama hubin</string>
     <string name="settings_realtime_working_just_now">Waqtiga dhabta ah wuu shaqaynayaa · hadda la soo qaaday</string>

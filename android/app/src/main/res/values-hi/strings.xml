@@ -159,6 +159,10 @@
     <string name="arrival_minutes">%1$s मिनट</string>
     <string name="arrival_spoken">%1$s, %2$s की ओर, %3$s, %4$s</string>
     <string name="settings_feed_header">फ़ीड</string>
+    <string name="add_feed">फ़ीड जोड़ें</string>
+    <string name="remove_feed">फ़ीड हटाएँ</string>
+    <string name="remove_feed_message">इस समय सारणी और इसके सेव किए गए स्टॉप को फ़ोन से हटाएँ?</string>
+    <string name="feed_installed">यह फ़ीड आपके मैप पर पहले से है।</string>
     <string name="settings_your_agency">आपकी एजेंसी</string>
     <string name="settings_realtime_not_checked">वास्तविक समय अभी जांचा नहीं गया</string>
     <string name="settings_realtime_working_just_now">वास्तविक समय काम कर रहा है · अभी प्राप्त हुआ</string>

@@ -2,6 +2,8 @@
 
 The Android app: every stop in your city on a map, with real-time arrivals read straight from your transit agency's public GTFS and GTFS-Realtime feeds. No account and no server. It does what the [iPhone app](../ios) does, on the same Rust core ([`oba-pocket-ffi`](../crates/oba-pocket-ffi)), called from Kotlin through UniFFI.
 
+To see Seattle buses and trains together, set up King County Metro, then choose **Settings → Add Feed** and search for **Sound Transit**. Both schedules appear on the same map, in search, in My Stops, and in the widget. You can update each feed separately. Removing one also removes its saved stops.
+
 ## Prerequisites
 
 - **Android Studio**, or the Android SDK on its own, with:
@@ -50,6 +52,8 @@ All of it is under `app/src/main/java/org/onebusaway/pocket/`.
 | `widget` | The home screen widget (Glance), matching the iPhone widget: see below. |
 
 `PocketApplication` makes one `AppModel` per process, so setup and Update Now keep running across rotation. `MainActivity` only shows it.
+
+`service/Feeds.kt` keeps the original `pocket/work` and `pocket/shared` directories and existing stop IDs. Each added feed has its own `Pocket` under `pocket/feeds/<uuid>/`. `CombinedStops` qualifies those stop IDs for the app and widget, groups arrival requests by feed, and passes the original IDs to the core.
 
 ### The home screen widget
 

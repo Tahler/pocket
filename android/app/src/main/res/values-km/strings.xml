@@ -154,6 +154,10 @@
     <string name="arrival_minutes">%1$s នាទី</string>
     <string name="arrival_spoken">%1$s ទៅ %2$s, %3$s, %4$s</string>
     <string name="settings_feed_header">ប្រភពទិន្នន័យ</string>
+    <string name="add_feed">បន្ថែមប្រភពទិន្នន័យ</string>
+    <string name="remove_feed">លុបប្រភពទិន្នន័យ</string>
+    <string name="remove_feed_message">លុបកាលវិភាគនេះ និងចំណតដែលបានរក្សាទុករបស់វាចេញពីទូរសព្ទរបស់អ្នកឬ?</string>
+    <string name="feed_installed">ប្រភពទិន្នន័យនេះមាននៅលើផែនទីរបស់អ្នករួចហើយ។</string>
     <string name="settings_your_agency">ទីភ្នាក់ងាររបស់អ្នក</string>
     <string name="settings_realtime_not_checked">មិនទាន់បានពិនិត្យពេលវេលាជាក់ស្តែងទេ</string>
     <string name="settings_realtime_working_just_now">ពេលវេលាជាក់ស្តែងដំណើរការ · ទើបទាញយកអម្បាញ់មិញ</string>

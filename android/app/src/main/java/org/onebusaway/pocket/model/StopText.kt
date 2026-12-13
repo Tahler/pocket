@@ -2,6 +2,7 @@ package org.onebusaway.pocket.model
 
 import org.onebusaway.pocket.R
 import org.onebusaway.pocket.core.StopSummary
+import org.onebusaway.pocket.service.rawStopId
 
 /** How far ahead the app shows buses. */
 object ArrivalWindow {
@@ -12,7 +13,7 @@ object ArrivalWindow {
 }
 
 /** "Southbound · Stop 431". */
-fun stopMeta(stop: StopSummary, strings: Strings): String = stopMeta(stop.code ?: stop.id, stop.direction, strings)
+fun stopMeta(stop: StopSummary, strings: Strings): String = stopMeta(stop.code ?: rawStopId(stop.id), stop.direction, strings)
 
 /** "Southbound · Stop 431", from the stop's number and compass direction. */
 fun stopMeta(number: String, compass: String?, strings: Strings): String {

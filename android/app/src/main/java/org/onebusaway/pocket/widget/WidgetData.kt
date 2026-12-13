@@ -11,7 +11,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import org.onebusaway.pocket.core.Pocket
 import org.onebusaway.pocket.core.FfiConverterSequenceTypeStopArrivals
 import org.onebusaway.pocket.model.NearbyWidgetSelection
 import org.onebusaway.pocket.model.ResourceStrings
@@ -21,7 +20,8 @@ import org.onebusaway.pocket.model.StopWidgetTimeline
 import org.onebusaway.pocket.model.WidgetRefreshResult
 import org.onebusaway.pocket.model.WidgetSync
 import org.onebusaway.pocket.model.afterRefresh
-import org.onebusaway.pocket.service.LivePocketService
+import org.onebusaway.pocket.service.FeedFiles
+import org.onebusaway.pocket.service.feedId
 import org.onebusaway.pocket.service.SavedStops
 import org.onebusaway.pocket.service.SharedPreferencesStore
 import org.json.JSONArray
@@ -33,21 +33,35 @@ import org.json.JSONObject
  */
 object WidgetData {
     /** Where the app keeps the schedule; see `PocketApplication`. */
-    fun sharedDir(context: Context) = context.filesDir.resolve("pocket").resolve("shared")
+    fun files(context: Context) = FeedFiles(context.filesDir.resolve("pocket"))
 
     fun savedStopIds(context: Context): List<String> =
         SavedStops(SharedPreferencesStore(context, SAVED_STOPS)).ids.value
 
-    private data class Selection(val saved: List<String>, val chosen: Set<String>, val nearby: Boolean) {
+    private data class Selection(val saved: List<String>, val chosen: Set<String>, val nearby: Boolean, val revision: Long) {
         val key: String get() {
-            if (nearby) return "nearby"
+            if (nearby) return if (revision == 0L) "nearby" else "nearby:$revision"
             return JSONArray(saved.filter { it in chosen }.ifEmpty { saved }).toString() +
                 if (saved.any { it in chosen }) ":chosen" else ":default"
         }
     }
 
     private fun selection(context: Context, id: Int) =
-        Selection(savedStopIds(context), chosenStops(context, id), isNearby(context, id))
+        Selection(savedStopIds(context), chosenStops(context, id), isNearby(context, id), choices(context).getLong("revision", 0L))
+
+    /** A nearby snapshot may reference a removed schedule even when no saved stops changed. */
+    fun feedRemoved(context: Context, id: String) {
+        val prefs = choices(context)
+        val edit = prefs.edit().putLong("revision", prefs.getLong("revision", 0L) + 1)
+        for ((key, value) in prefs.all) {
+            if (key.startsWith("stops.") && value is Set<*>) {
+                edit.putStringSet(key, value.filterIsInstance<String>().filterNot { feedId(it) == id }.toSet())
+            } else if (key.startsWith("stop.") && value is String && feedId(value) == id) {
+                edit.remove(key)
+            }
+        }
+        edit.apply()
+    }
     private val syncLock = Mutex()
 
     /** Fetches once, then publishes a replacement snapshot for any pending redraw. */
@@ -58,9 +72,9 @@ object WidgetData {
             // A nearby match from an earlier refresh may be somewhere the rider has since left.
             val previous = if (selection.nearby) null else cached(context, id, selection.key)?.sync as? WidgetSync.Snapshot
             val result = try {
-                Pocket.reader(sharedDir(context).path).use { pocket ->
+                files(context).read { service ->
                     val timeline = StopWidgetTimeline(
-                        LivePocketService(pocket), selection.saved, ResourceStrings(context), RiderFormats.device(context),
+                        service, selection.saved, ResourceStrings(context), RiderFormats.device(context),
                     )
                     val fresh = when {
                         !selection.nearby -> timeline.sync(selection.chosen, Instant.now(), Instant::now)
@@ -125,6 +139,7 @@ object WidgetData {
                 codec.write(sync.boards, bytes)
                 put("boards", Base64.encodeToString(bytes.array(), 0, bytes.position(), Base64.NO_WRAP))
                 put("zone", sync.zone.id)
+                put("zones", JSONObject(sync.zones))
                 put("syncedAt", sync.syncedAt.toEpochMilli())
                 sync.nearby?.let { nearby ->
                     put("nearbyGroups", JSONArray(nearby.groups.map { JSONArray(it) }))
@@ -161,7 +176,8 @@ object WidgetData {
                 )
             }
             require(nearby == null || nearby.groups.flatten() == boards.map { it.stopId })
-            WidgetSync.Snapshot(boards, ZoneId.of(json.getString("zone")), Instant.ofEpochMilli(json.getLong("syncedAt")), nearby)
+            val zones = json.optJSONObject("zones")?.let { obj -> obj.keys().asSequence().associateWith { obj.getString(it) } }.orEmpty()
+            WidgetSync.Snapshot(boards, ZoneId.of(json.getString("zone")), Instant.ofEpochMilli(json.getLong("syncedAt")), nearby, zones)
         } else if (json.has("message")) WidgetSync.Message(when (json.getString("message")) {
             "setup" -> StopWidgetContent.NotSetUp
             "save" -> StopWidgetContent.NoSavedStops

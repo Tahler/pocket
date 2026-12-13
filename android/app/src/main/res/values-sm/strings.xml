@@ -154,6 +154,10 @@
     <string name="arrival_minutes">%1$s min</string>
     <string name="arrival_spoken">%1$s i %2$s, %3$s, %4$s</string>
     <string name="settings_feed_header">Faʻamatalaga</string>
+    <string name="add_feed">Faʻaopoopo se puna o faʻamatalaga</string>
+    <string name="remove_feed">Aveese le puna o faʻamatalaga</string>
+    <string name="remove_feed_message">Aveese lenei faasologa ma ona nofoaga taofi ua teuina mai lau telefoni?</string>
+    <string name="feed_installed">Ua iai lenei puna o faʻamatalaga i lau faʻafanua.</string>
     <string name="settings_your_agency">Lau kamupani pasi</string>
     <string name="settings_realtime_not_checked">E leʻi siakiina le taimi moni</string>
     <string name="settings_realtime_working_just_now">O loʻo galue le taimi moni · faatoʻā aumai</string>

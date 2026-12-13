@@ -169,6 +169,10 @@
     <string name="arrival_minutes">%1$s мин</string>
     <string name="arrival_spoken">%1$s, направление: %2$s, %3$s, %4$s</string>
     <string name="settings_feed_header">Источник данных</string>
+    <string name="add_feed">Добавить источник данных</string>
+    <string name="remove_feed">Удалить источник данных</string>
+    <string name="remove_feed_message">Удалить с телефона это расписание и связанные с ним сохранённые остановки?</string>
+    <string name="feed_installed">Этот источник данных уже есть на карте.</string>
     <string name="settings_your_agency">Ваш перевозчик</string>
     <string name="settings_realtime_not_checked">Данные в реальном времени ещё не проверены</string>
     <string name="settings_realtime_working_just_now">Реальное время работает · получено только что</string>

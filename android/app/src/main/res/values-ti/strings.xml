@@ -159,6 +159,10 @@
     <string name="arrival_minutes">%1$s ደቂቕ</string>
     <string name="arrival_spoken">%1$s ናብ %2$s፣ %3$s፣ %4$s</string>
     <string name="settings_feed_header">ምንጪ ሓበሬታ</string>
+    <string name="add_feed">ምንጪ ሓበሬታ ወስኽ</string>
+    <string name="remove_feed">ምንጪ ሓበሬታ ኣወግድ</string>
+    <string name="remove_feed_message">ነዚ መደብ ግዜን ዝተዓቀቡ መዕረፊታቱን ካብ ተሌፎንካ ከተወግድ ትደሊ ዲኻ?</string>
+    <string name="feed_installed">እዚ ምንጪ ሓበሬታ ድሮ ኣብ ካርታኻ ኣሎ።</string>
     <string name="settings_your_agency">ትካልካ</string>
     <string name="settings_realtime_not_checked">ናይ ብቐጥታ ሓበሬታ ገና ኣይተፈተሸን</string>
     <string name="settings_realtime_working_just_now">ብቐጥታ ይሰርሕ ኣሎ · ሕጂ ዝተረኽበ</string>

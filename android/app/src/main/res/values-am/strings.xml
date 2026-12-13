@@ -159,6 +159,10 @@
     <string name="arrival_minutes">%1$s ደቂቃ</string>
     <string name="arrival_spoken">%1$s ወደ %2$s፣ %3$s፣ %4$s</string>
     <string name="settings_feed_header">የመረጃ ምንጭ</string>
+    <string name="add_feed">የመረጃ ምንጭ ያክሉ</string>
+    <string name="remove_feed">የመረጃ ምንጭ ያስወግዱ</string>
+    <string name="remove_feed_message">ይህን የጊዜ ሰሌዳ እና የተቀመጡ ማቆሚያዎቹን ከስልክዎ ያስወግዱ?</string>
+    <string name="feed_installed">ይህ የመረጃ ምንጭ በካርታዎ ላይ አስቀድሞ አለ።</string>
     <string name="settings_your_agency">የእርስዎ ድርጅት</string>
     <string name="settings_realtime_not_checked">የቀጥታ መረጃ ገና አልተረጋገጠም</string>
     <string name="settings_realtime_working_just_now">የቀጥታ መረጃ እየሠራ ነው · አሁን ተገኝቷል</string>

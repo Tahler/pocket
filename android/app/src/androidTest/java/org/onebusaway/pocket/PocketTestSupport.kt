@@ -29,6 +29,7 @@ class DemoApp(setUp: Boolean = false) {
         ResourceStrings(context),
         RiderFormats.device(context),
         scope,
+        newService = { DemoPocketService(stepDelayMs = 20) },
     )
 
     fun show(rule: ComposeContentTestRule) {

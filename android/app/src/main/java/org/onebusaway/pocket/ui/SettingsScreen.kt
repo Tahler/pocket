@@ -60,17 +60,16 @@ import org.onebusaway.pocket.model.SettingsModel
 import org.onebusaway.pocket.model.SetupModel
 import org.onebusaway.pocket.ui.theme.pocketColors
 
-/** Settings: the feed, Update Now, storage, and starting over. */
+/** Settings: installed schedules and their individual updates. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(app: AppModel, settings: SettingsModel) {
-    val state by settings.state.collectAsStateWithLifecycle()
+fun SettingsScreen(app: AppModel, feeds: Map<String, SettingsModel>) {
+    val states = feeds.mapValues { (_, model) -> model.state.collectAsStateWithLifecycle().value }
     val appState by app.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    var confirmsStartOver by rememberSaveable { mutableStateOf(false) }
+    var removing by rememberSaveable { mutableStateOf<String?>(null) }
     var showsWantMore by rememberSaveable { mutableStateOf(false) }
-    val canChangeAgency = !state.isUpdating && !appState.isChangingAgency
-    LaunchedEffect(settings) { settings.load() }
+    val canChangeAgency = states.values.none { it.isUpdating } && !appState.isChangingAgency
 
     FullScreenDialog(onDismiss = app::closeSettings) {
         Scaffold(
@@ -92,27 +91,44 @@ fun SettingsScreen(app: AppModel, settings: SettingsModel) {
                     .verticalScroll(rememberScrollState())
                     .padding(bottom = 24.dp),
             ) {
-                Section(R.string.settings_feed_header) {
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp).semantics(mergeDescendants = true) {}) {
-                        Text(state.agencyName, style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("agency-name"))
-                        RealtimeLine(settings, state)
-                    }
-                    HorizontalDivider()
-                    val update = state.update
-                    ScheduleRow(
-                        status = if (update != null) statusLine(update) else state.updateFailure ?: state.scheduleLine,
-                        failed = state.updateFailure != null && state.update == null,
-                        isUpdating = state.isUpdating,
-                        updateEnabled = !appState.isChangingAgency,
-                        onUpdate = { app.launch { settings.updateNow() } },
-                    )
-                    HorizontalDivider()
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 12.dp).semantics(mergeDescendants = true) {},
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(stringResource(R.string.storage_used), modifier = Modifier.weight(1f))
-                        Text(state.storage, color = pocketColors.secondaryText)
+                LinkRow(
+                    stringResource(R.string.add_feed), external = false, tag = "add-feed",
+                    color = MaterialTheme.colorScheme.primary, enabled = canChangeAgency, onClick = app::showAgencies,
+                )
+                HorizontalDivider()
+                for ((id, settings) in feeds) {
+                    val state = states.getValue(id)
+                    LaunchedEffect(settings) { settings.load() }
+                    Section(R.string.settings_feed_header) {
+                        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp).semantics(mergeDescendants = true) {}) {
+                            Text(state.agencyName, style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("agency-name"))
+                            RealtimeLine(settings, state)
+                        }
+                        HorizontalDivider()
+                        val update = state.update
+                        ScheduleRow(
+                            status = if (update != null) statusLine(update) else state.updateFailure ?: state.scheduleLine,
+                            failed = state.updateFailure != null && state.update == null,
+                            isUpdating = state.isUpdating,
+                            updateEnabled = canChangeAgency,
+                            onUpdate = { app.launch { settings.updateNow() } },
+                        )
+                        HorizontalDivider()
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 12.dp).semantics(mergeDescendants = true) {},
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(stringResource(R.string.storage_used), modifier = Modifier.weight(1f))
+                            Text(state.storage, color = pocketColors.secondaryText)
+                        }
+                        state.problem?.let { Text(it, color = pocketColors.early, modifier = Modifier.padding(16.dp)) }
+                        if (feeds.size > 1) {
+                            LinkRow(
+                                stringResource(R.string.remove_feed), external = false, color = pocketColors.early,
+                                enabled = canChangeAgency, tag = "remove-feed-$id",
+                            ) { removing = id }
+                            HorizontalDivider()
+                        }
                     }
                 }
                 Section(R.string.settings_about_header) {
@@ -123,16 +139,18 @@ fun SettingsScreen(app: AppModel, settings: SettingsModel) {
                     LinkRow(stringResource(R.string.report_problem), tag = "report-problem") { context.openLink(Links.ISSUES) }
                     HorizontalDivider()
                     LinkRow(stringResource(R.string.privacy_policy), tag = "privacy-policy") { context.openLink(Links.PRIVACY) }
-                    HorizontalDivider()
-                    LinkRow(
-                        stringResource(R.string.change_agency),
-                        external = false,
-                        color = if (canChangeAgency) pocketColors.early else pocketColors.secondaryText,
-                        enabled = canChangeAgency,
-                        tag = "change-agency",
-                    ) { confirmsStartOver = true }
+                    if (feeds.size == 1) {
+                        HorizontalDivider()
+                        LinkRow(
+                            stringResource(R.string.change_agency),
+                            external = false,
+                            color = if (canChangeAgency) pocketColors.early else pocketColors.secondaryText,
+                            enabled = canChangeAgency,
+                            tag = "change-agency",
+                        ) { removing = feeds.keys.single() }
+                    }
                 }
-                val problem = state.problem ?: appState.problem
+                val problem = appState.problem
                 if (problem != null) {
                     Text(
                         problem,
@@ -142,22 +160,24 @@ fun SettingsScreen(app: AppModel, settings: SettingsModel) {
                 }
             }
         }
-        if (confirmsStartOver) {
+        removing?.let { id ->
+            val last = feeds.size == 1
             AlertDialog(
-                onDismissRequest = { confirmsStartOver = false },
-                title = { Text(stringResource(R.string.change_agency_title)) },
-                text = { Text(stringResource(R.string.change_agency_message)) },
+                onDismissRequest = { removing = null },
+                title = { Text(if (last) stringResource(R.string.change_agency_title) else states.getValue(id).agencyName) },
+                text = { Text(stringResource(if (last) R.string.change_agency_message else R.string.remove_feed_message)) },
                 confirmButton = {
                     TextButton(
                         onClick = {
-                            confirmsStartOver = false
-                            app.launch { changeAgency() }
+                            removing = null
+                            app.launch { removeFeed(id) }
                         },
+                        enabled = canChangeAgency,
                         modifier = Modifier.testTag("confirm-start-over"),
-                    ) { Text(stringResource(R.string.start_over), color = pocketColors.early) }
+                    ) { Text(stringResource(if (last) R.string.start_over else R.string.remove_feed), color = pocketColors.early) }
                 },
                 dismissButton = {
-                    TextButton(onClick = { confirmsStartOver = false }) { Text(stringResource(R.string.cancel)) }
+                    TextButton(onClick = { removing = null }) { Text(stringResource(R.string.cancel)) }
                 },
             )
         }

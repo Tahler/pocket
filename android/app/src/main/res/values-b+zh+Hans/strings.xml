@@ -154,6 +154,10 @@
     <string name="arrival_minutes">%1$s 分钟</string>
     <string name="arrival_spoken">%1$s，开往%2$s，%3$s，%4$s</string>
     <string name="settings_feed_header">数据源</string>
+    <string name="add_feed">添加数据源</string>
+    <string name="remove_feed">移除数据源</string>
+    <string name="remove_feed_message">要从手机中移除此时刻表及其已保存的站点吗？</string>
+    <string name="feed_installed">此数据源已添加到地图。</string>
     <string name="settings_your_agency">您的公交机构</string>
     <string name="settings_realtime_not_checked">尚未检查实时数据</string>
     <string name="settings_realtime_working_just_now">实时数据正常 · 刚刚获取</string>

@@ -17,6 +17,8 @@ import org.onebusaway.pocket.core.PocketException
 import org.onebusaway.pocket.core.RealtimeStatus
 import org.onebusaway.pocket.core.SetupProgress
 import org.onebusaway.pocket.service.LivePocketService
+import org.onebusaway.pocket.service.FeedFiles
+import org.onebusaway.pocket.service.rawStopId
 import org.onebusaway.pocket.service.MemoryStore
 import org.onebusaway.pocket.service.SavedStops
 
@@ -44,6 +46,47 @@ class LiveCoreTest {
             }
         }
         return zip
+    }
+
+    @Test fun upgradeAndWidgetReadersKeepBothSchedulesWithTheSameStopNumbers() = runTest {
+        val files = FeedFiles(dir)
+        val zip = fixtureZip()
+        val config = FeedConfig("file://${zip.absolutePath}", null, emptyList())
+        files.open("").use { it.setup(config) {} }
+        val saved = SavedStops(MemoryStore()).apply { toggle("1000") }
+        val second = java.util.UUID.randomUUID().toString()
+        files.open(second).use { it.setup(config) {} }
+        // Neither the app nor the widget should need to reimport on launch.
+        zip.delete()
+        val now = Instant.ofEpochSecond(1_796_076_000)
+        val key = files.read { stops ->
+            val results = stops.searchStops("pike", 10u).stops.filter { rawStopId(it.id) == "1000" }
+            assertEquals(2, results.size)
+            val key = results.single { it.id != "1000" }.id
+            saved.toggle(key)
+            val timeline = StopWidgetTimeline(stops, saved.ids.value, XmlStrings, RiderFormats.US)
+            val widget = timeline.sync(saved.ids.value.toSet(), now) as WidgetSync.Snapshot
+            assertEquals(saved.ids.value, widget.boards.map { it.stopId })
+            val content = StopWidgetTimeline.render(widget, now, XmlStrings, RiderFormats.US).content as StopWidgetContent.Grouped
+            assertEquals("3rd Ave & Pike St", content.groups.single().title)
+            assertTrue(widget.boards.all { it.arrivals.any { arrival -> arrival.routeName == "E Line" } })
+            key
+        }
+        files.open("").use { original ->
+            val app = AppModel(original, saved, XmlStrings, RiderFormats.US, modelScope(), now = { now }, feedFiles = files)
+            app.start()
+            val map = app.state.value.map!!
+            assertEquals(listOf("1000", key), map.state.value.board.map { it.id })
+            map.open(PocketLink.stopId(PocketLink.stop(key))!!)
+            assertEquals(key, map.state.value.selected?.id)
+            app.removeFeed(second)
+            assertEquals(listOf("1000"), saved.ids.value)
+            assertTrue(original.isSetUp())
+        }
+        files.read { stops ->
+            assertEquals(null, stops.stop(key))
+            assertEquals("3rd Ave & Pike St", stops.stop("1000")?.name)
+        }
     }
 
     @Test fun setsUpSearchesAndShowsArrivals() = runTest {

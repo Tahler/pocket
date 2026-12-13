@@ -154,6 +154,10 @@
     <string name="arrival_minutes">%1$s分</string>
     <string name="arrival_spoken">%1$s、%2$s行き、%3$s、%4$s</string>
     <string name="settings_feed_header">フィード</string>
+    <string name="add_feed">フィードを追加</string>
+    <string name="remove_feed">フィードを削除</string>
+    <string name="remove_feed_message">この時刻表と、この時刻表から保存した停留所をスマートフォンから削除しますか？</string>
+    <string name="feed_installed">このフィードはすでに地図に追加されています。</string>
     <string name="settings_your_agency">交通事業者</string>
     <string name="settings_realtime_not_checked">リアルタイム情報はまだ確認していません</string>
     <string name="settings_realtime_working_just_now">リアルタイム動作中 · たった今取得</string>

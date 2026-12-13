@@ -169,6 +169,10 @@
     <string name="arrival_minutes">%1$s хв</string>
     <string name="arrival_spoken">%1$s, напрямок %2$s, %3$s, %4$s</string>
     <string name="settings_feed_header">Канал даних</string>
+    <string name="add_feed">Додати канал даних</string>
+    <string name="remove_feed">Видалити канал даних</string>
+    <string name="remove_feed_message">Видалити з телефона цей розклад і збережені зупинки з нього?</string>
+    <string name="feed_installed">Цей канал даних уже є на карті.</string>
     <string name="settings_your_agency">Ваш перевізник</string>
     <string name="settings_realtime_not_checked">Дані в реальному часі ще не перевірено</string>
     <string name="settings_realtime_working_just_now">Дані в реальному часі працюють · щойно отримано</string>

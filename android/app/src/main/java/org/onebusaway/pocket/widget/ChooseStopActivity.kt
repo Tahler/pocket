@@ -54,7 +54,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.onebusaway.pocket.R
-import org.onebusaway.pocket.core.Pocket
 import org.onebusaway.pocket.model.ResourceStrings
 import org.onebusaway.pocket.model.stopMeta
 import org.onebusaway.pocket.ui.PrimaryButton
@@ -154,9 +153,7 @@ class ChooseStopActivity : ComponentActivity() {
     private suspend fun loadChoices(): List<Choice> = withContext(Dispatchers.IO) {
         val ids = WidgetData.savedStopIds(this@ChooseStopActivity)
         val strings = ResourceStrings(this@ChooseStopActivity)
-        val pocket = runCatching { Pocket.reader(WidgetData.sharedDir(this@ChooseStopActivity).path) }.getOrNull()
-            ?: return@withContext emptyList()
-        pocket.use { reader ->
+        WidgetData.files(this@ChooseStopActivity).read(showAgency = true) { reader ->
             ids.mapNotNull { id ->
                 runCatching { reader.stop(id) }.getOrNull()?.let { Choice(id, it.name, stopMeta(it, strings)) }
             }

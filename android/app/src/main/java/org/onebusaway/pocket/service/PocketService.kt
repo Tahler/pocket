@@ -32,7 +32,7 @@ data class Bounds(
  * Every call may block on disk or network, so they all suspend: callers on
  * the main thread stay responsive.
  */
-interface PocketService {
+interface PocketService : StopSource {
     /** King County Metro (Seattle), the ready-made agency on Welcome. */
     fun seattlePreset(): FeedConfig
 
@@ -44,8 +44,6 @@ interface PocketService {
 
     /** The rider's languages, most wanted first (BCP 47), for what the agency writes in several. */
     fun setLanguages(tags: List<String>) {}
-
-    suspend fun isSetUp(): Boolean
 
     suspend fun savedConfig(): FeedConfig?
 
@@ -63,6 +61,17 @@ interface PocketService {
 
     suspend fun feedStatus(): FeedStatus
 
+    override suspend fun timezones(): Map<String, String> = mapOf("" to feedStatus().timezone)
+
+    suspend fun reset()
+}
+
+/** The map and widgets can read from a single schedule or several together. */
+interface StopSource {
+    suspend fun isSetUp(): Boolean
+
+    suspend fun timezones(): Map<String, String>
+
     suspend fun mapRegion(): MapRegion?
 
     suspend fun stops(bounds: Bounds, maxCount: UInt): StopList
@@ -75,11 +84,16 @@ interface PocketService {
 
     suspend fun arrivals(stopIds: List<String>, now: Instant, windowMinutes: UInt): List<StopArrivals>
 
-    suspend fun reset()
+    suspend fun batch(ids: List<String>, now: Instant, window: UInt): ArrivalBatch =
+        ArrivalBatch(arrivals(ids, now, window))
 }
 
+data class ArrivalBatch(val boards: List<StopArrivals>, val failed: Set<String> = emptySet())
+
 /** [PocketService] backed by the Rust core. Each call runs on [Dispatchers.IO], since [Pocket]'s methods block. */
-class LivePocketService(private val pocket: Pocket) : PocketService {
+class LivePocketService(private val pocket: Pocket) : PocketService, AutoCloseable {
+    override fun close() = pocket.close()
+
     override fun seattlePreset(): FeedConfig = org.onebusaway.pocket.core.seattlePreset()
 
     override fun findFeeds(query: String, country: String?, limit: UInt): List<CatalogFeed> =

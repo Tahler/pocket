@@ -154,6 +154,10 @@
     <string name="arrival_minutes">%1$s ນາທີ</string>
     <string name="arrival_spoken">%1$s ໄປ %2$s, %3$s, %4$s</string>
     <string name="settings_feed_header">ແຫຼ່ງຂໍ້ມູນ</string>
+    <string name="add_feed">ເພີ່ມແຫຼ່ງຂໍ້ມູນ</string>
+    <string name="remove_feed">ລຶບແຫຼ່ງຂໍ້ມູນ</string>
+    <string name="remove_feed_message">ລຶບຕາຕະລາງນີ້ ແລະ ປ້າຍຈອດທີ່ບັນທຶກໄວ້ຂອງຕາຕະລາງນີ້ອອກຈາກໂທລະສັບຂອງທ່ານບໍ?</string>
+    <string name="feed_installed">ແຫຼ່ງຂໍ້ມູນນີ້ມີຢູ່ໃນແຜນທີ່ຂອງທ່ານແລ້ວ.</string>
     <string name="settings_your_agency">ອົງການຂອງທ່ານ</string>
     <string name="settings_realtime_not_checked">ຍັງບໍ່ໄດ້ກວດສອບເວລາຈິງ</string>
     <string name="settings_realtime_working_just_now">ເວລາຈິງເຮັດວຽກ · ຫາກໍ່ດຶງຂໍ້ມູນ</string>

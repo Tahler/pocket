@@ -12,7 +12,8 @@ import org.onebusaway.pocket.core.ArrivalStatus
 import org.onebusaway.pocket.core.RealtimeStatus
 import org.onebusaway.pocket.core.StopArrivals
 import org.onebusaway.pocket.core.arrivalCountedFrom
-import org.onebusaway.pocket.service.PocketService
+import org.onebusaway.pocket.service.StopSource
+import org.onebusaway.pocket.service.feedId
 
 /** What the home screen widget shows: the iPhone widget's `StopWidgetContent`. */
 sealed interface StopWidgetContent {
@@ -72,6 +73,7 @@ internal sealed interface WidgetSync {
     data class Message(val content: StopWidgetContent) : WidgetSync
     data class Snapshot(
         val boards: List<StopArrivals>, val zone: ZoneId, val syncedAt: Instant, val nearby: NearbyWidgetSelection? = null,
+        val zones: Map<String, String> = emptyMap(),
     ) : WidgetSync {
         val isLive: Boolean get() = boards.all { it.realtime == RealtimeStatus.Available }
     }
@@ -83,7 +85,7 @@ internal data class WidgetRefreshResult(val sync: WidgetSync?, val failed: Boole
 internal fun WidgetSync.afterRefresh(previous: WidgetSync.Snapshot?): WidgetRefreshResult {
     val failed = when (this) {
         is WidgetSync.Message -> content is StopWidgetContent.Unavailable || content == StopWidgetContent.NearbyUnavailable
-        is WidgetSync.Snapshot -> boards.any { it.realtime is RealtimeStatus.Unavailable }
+        is WidgetSync.Snapshot -> boards.all { it.realtime is RealtimeStatus.Unavailable }
     }
     return if (failed) WidgetRefreshResult(previous, failed = true) else WidgetRefreshResult(this)
 }
@@ -101,7 +103,7 @@ internal data class WidgetFrame(
  */
 class StopWidgetTimeline(
     /** The shared schedule, read-only; null if it can't be opened. */
-    private val service: PocketService?,
+    private val service: StopSource?,
     /** My Stops, in order. */
     private val savedStopIds: List<String>,
     private val strings: Strings,
@@ -151,11 +153,12 @@ class StopWidgetTimeline(
     }
 
     private suspend fun snapshot(
-        service: PocketService, boards: List<StopArrivals>, completedAt: () -> Instant, nearby: NearbyWidgetSelection? = null,
+        service: StopSource, boards: List<StopArrivals>, completedAt: () -> Instant, nearby: NearbyWidgetSelection? = null,
     ): WidgetSync.Snapshot {
         val syncedAt = completedAt()
-        val status = orNull { service.feedStatus() }
-        return WidgetSync.Snapshot(boards.map { it.copy(alerts = emptyList()) }, status?.zone ?: deviceZone, syncedAt, nearby)
+        val zones = orNull { service.timezones() }.orEmpty()
+        val zone = runCatching { ZoneId.of(zones[feedId(boards.first().stopId)]) }.getOrDefault(deviceZone)
+        return WidgetSync.Snapshot(boards.map { it.copy(alerts = emptyList()) }, zone, syncedAt, nearby, zones)
     }
 
     suspend fun content(chosen: Set<String>, now: Instant): StopWidgetContent =
@@ -186,11 +189,16 @@ class StopWidgetTimeline(
             sync: WidgetSync.Snapshot, upcoming: Map<String, List<ArrivalItem>>, formatter: ArrivalFormatter, asOf: String,
         ): StopWidgetContent {
             val boards = sync.boards
+            val formatters = sync.zones.mapValues { (_, zone) ->
+                runCatching { ArrivalFormatter(ZoneId.of(zone), formatter.strings, formatter.formats) }.getOrDefault(formatter)
+            }
             fun group(stops: List<StopArrivals>): Pair<Long, StopWidgetGroup> {
                 val sorted = stops.flatMap { stop ->
                     upcoming.getValue(stop.stopId).map { stop.stopId to it }
                 }.sortedBy { (_, item) -> item.departureTime }
-                val departures = sorted.map { (stopId, item) -> StopWidgetDeparture(stopId, formatter.row(item)) }
+                val departures = sorted.map { (stopId, item) ->
+                    StopWidgetDeparture(stopId, (formatters[feedId(stopId)] ?: formatter).row(item))
+                }
                 val first = stops.first()
                 return (sorted.firstOrNull()?.second?.departureTime ?: Long.MAX_VALUE) to
                     StopWidgetGroup(first.stopName, first.stopId, departures)

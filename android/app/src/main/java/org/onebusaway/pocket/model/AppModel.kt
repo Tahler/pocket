@@ -3,6 +3,7 @@ package org.onebusaway.pocket.model
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -14,8 +15,10 @@ import kotlinx.coroutines.launch
 import org.onebusaway.pocket.R
 import org.onebusaway.pocket.core.CatalogFeed
 import org.onebusaway.pocket.core.FeedConfig
-import org.onebusaway.pocket.core.FeedStatus
 import org.onebusaway.pocket.service.AppVisibility
+import org.onebusaway.pocket.service.CombinedStops
+import org.onebusaway.pocket.service.Feed
+import org.onebusaway.pocket.service.FeedFiles
 import org.onebusaway.pocket.service.KeyValueStore
 import org.onebusaway.pocket.service.PocketService
 import org.onebusaway.pocket.service.SavedStops
@@ -34,6 +37,9 @@ class AppModel(
     private val updateStore: KeyValueStore? = null,
     /** The schedule was set up, updated or deleted: the home screen widget redraws. */
     private val onScheduleChanged: () -> Unit = {},
+    private val feedFiles: FeedFiles? = null,
+    private val newService: (String) -> PocketService = { requireNotNull(feedFiles).open(it) },
+    private val onFeedRemoved: (String) -> Unit = {},
 ) {
     enum class Screen {
         /** Checking whether the app is set up. */
@@ -61,13 +67,15 @@ class AppModel(
         val setup: SetupModel? = null,
         val map: MapModel? = null,
         /** Settings, while it's open. */
-        val settings: SettingsModel? = null,
+        val feedSettings: Map<String, SettingsModel> = emptyMap(),
         /** The "Want more?" screen. */
         val showsWantMore: Boolean = false,
         val problem: String? = null,
         /** Change Agency is deleting the schedule: don't start an update. */
         val isChangingAgency: Boolean = false,
-    )
+    ) {
+        val settings get() = feedSettings.values.firstOrNull()
+    }
 
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()
@@ -81,7 +89,10 @@ class AppModel(
         private set
 
     /** The last Settings opened: reopened as is while its Update Now runs. */
-    private var lastSettings: SettingsModel? = null
+    private val lastSettings = mutableMapOf<String, SettingsModel>()
+    private var feeds = listOf<Feed>()
+    private var pendingFeed: Feed? = null
+    private var languages = emptyList<String>()
 
     /** [showMap] is under way (a double tap on Show the Map). */
     private var showingMap = false
@@ -91,21 +102,14 @@ class AppModel(
 
     /** Where Cancel on "Building your map" goes back to. */
     private var setupOrigin = Screen.Welcome
-    private var feedConfig: FeedConfig? = null
-
-    /** The schedule on the map, read when the map shows and after each update. */
-    private var feedStatus: FeedStatus? = null
-
-    /** When the schedule last started updating by itself, kept between launches. */
-    private var lastAutomaticUpdate: Instant? =
-        updateStore?.getLong(LAST_AUTOMATIC_UPDATE_KEY)?.let(Instant::ofEpochMilli)
-        set(value) {
-            field = value
-            updateStore?.putLong(LAST_AUTOMATIC_UPDATE_KEY, value?.toEpochMilli())
-        }
+    private val lastUpdates = mutableMapOf<String, Instant>()
+    private fun updateKey(id: String) = LAST_AUTOMATIC_UPDATE_KEY + id
 
     suspend fun start() {
-        if (orNull { service.isSetUp() } == true) {
+        val original = if (orNull { service.isSetUp() } == true) Feed("", service) else null
+        feeds = listOfNotNull(original) + feedFiles?.additional().orEmpty()
+        if (feeds.isNotEmpty()) {
+            setLanguages(languages)
             showMap()
         } else {
             _state.update { it.copy(screen = Screen.Welcome) }
@@ -118,22 +122,41 @@ class AppModel(
      * the map with the agency's links unreadable, don't claim it's Seattle.
      */
     val isSeattle: Boolean
-        get() = feedConfig?.let { it == service.seattlePreset() } ?: (current.map == null)
+        get() = current.map == null || feeds.any { it.status?.config == service.seattlePreset() }
 
     // Setup
 
-    fun trySeattle() = startSetup(service.seattlePreset(), Screen.Welcome)
+    fun trySeattle() {
+        startSetup(service.seattlePreset(), Screen.Welcome)
+    }
 
-    fun showAgencies() = _state.update { it.copy(screen = Screen.Agencies) }
+    fun showAgencies() = _state.update { it.copy(screen = Screen.Agencies, feedSettings = emptyMap(), problem = null) }
 
     /** The agencies matching [query], those in [country] (the phone's region) first. */
-    fun agencies(query: String, country: String?): List<CatalogFeed> = service.findFeeds(query, country, 200u)
+    fun agencies(query: String, country: String?): List<CatalogFeed> =
+        service.findFeeds(query, country, 200u).filterNot { installed(it.config) }
+
+    // Metro's catalog entry is a mirror of the Seattle welcome preset.
+    private fun installed(config: FeedConfig): Boolean {
+        fun source(url: String) = if (url == "https://gtfs.sound.obaweb.org/prod/1_gtfs.zip") service.seattlePreset().staticUrl else url
+        return feeds.any { it.status?.config?.let { saved -> source(saved.staticUrl) == source(config.staticUrl) } == true }
+    }
 
     fun choose(agency: CatalogFeed) = startSetup(agency.config, Screen.Agencies)
 
     fun showFeedForm() = _state.update { it.copy(showsFeedErrors = false, screen = Screen.Feeds) }
 
-    fun backToWelcome() = _state.update { it.copy(screen = Screen.Welcome) }
+    fun backToWelcome() {
+        if (current.map == null) {
+            _state.update { it.copy(screen = Screen.Welcome) }
+        } else {
+            _state.update { it.copy(screen = Screen.Map, feedForm = FeedForm()) }
+            openSettings()
+            pendingStopId?.let { pendingStopId = null; openStop(it) }
+        }
+    }
+
+    fun dismissProblem() = _state.update { it.copy(problem = null) }
 
     fun updateFeedForm(form: FeedForm) = _state.update { it.copy(feedForm = form) }
 
@@ -144,14 +167,15 @@ class AppModel(
             _state.update { it.copy(showsFeedErrors = true) }
             return false
         }
-        startSetup(config, Screen.Feeds)
-        return true
+        return startSetup(config, Screen.Feeds)
     }
 
     fun cancelSetup() {
         val canceled = current.setup
         _state.update { it.copy(screen = setupOrigin, setup = null) }
         canceled ?: return
+        val target = pendingFeed ?: return
+        pendingFeed = null
         canceled.cancel()
         // Cancel is hidden once the map is built, but progress reaches the
         // screen a moment late and the core's final indexing can't be
@@ -164,9 +188,14 @@ class AppModel(
             running?.join()
             val state = canceled.state.value
             val finished = state.finishedDespiteCancel || state.phase == SetupModel.Phase.Finished
-            if (!finished || current.screen == Screen.Map) return@launch
-            orNull { service.reset() }
-            onScheduleChanged()
+            if (finished) {
+                orNull { target.service.reset() }
+                onScheduleChanged()
+            }
+            if (target.id.isNotEmpty()) {
+                target.close()
+                feedFiles?.discard(target.id)
+            }
         }
     }
 
@@ -175,9 +204,25 @@ class AppModel(
         setupJob = scope.launch { setup.run() }
     }
 
-    private fun startSetup(config: FeedConfig, origin: Screen) {
+    private fun startSetup(config: FeedConfig, origin: Screen): Boolean {
+        if (current.setup != null) return false
+        if (installed(config)) {
+            _state.update { it.copy(problem = strings.get(R.string.feed_installed)) }
+            return false
+        }
+        val target = try {
+            if (feeds.isEmpty()) Feed("", service) else {
+                val id = UUID.randomUUID().toString()
+                Feed(id, newService(id))
+            }
+        } catch (e: Exception) {
+            _state.update { it.copy(problem = riderMessage(e, strings)) }
+            return false
+        }
+        pendingFeed = target
+        target.service.setLanguages(languages)
         setupOrigin = origin
-        val setup = SetupModel(config, service, strings, formats, visibility)
+        val setup = SetupModel(config, target.service, strings, formats, visibility)
         _state.update { it.copy(setup = setup, screen = Screen.Building) }
         // A canceled setup's undo may be resetting: let it finish first, or
         // the reset would cancel this setup.
@@ -186,30 +231,31 @@ class AppModel(
             cleanup?.join()
             setup.run()
         }
+        return true
     }
 
     // The map
 
     /** Shows the map, in the agency's time zone. */
     suspend fun showMap() {
-        if (showingMap) return
+        if (showingMap || current.setup?.let { it.phase != SetupModel.Phase.Finished } == true) return
         showingMap = true
-        try {
-            val status = orNull { service.feedStatus() }
-            feedConfig = status?.config ?: orNull { service.savedConfig() }
-            feedStatus = status
-            val formatter = ArrivalFormatter(status?.zone ?: deviceZone, strings, formats)
-            val map = MapModel(service, savedStops, formatter, scope, store = updateStore, now = now)
-            _state.update { it.copy(map = map, setup = null, screen = Screen.Map) }
-            showScheduleAge()
-            onScheduleChanged()
-            map.load()
-            pendingStopId?.let { id ->
-                pendingStopId = null
-                map.open(id)
-            }
+        val map = try {
+            pendingFeed?.let { feeds = feeds + it }
+            pendingFeed = null
+            feeds.forEach { feed -> feed.status = orNull { feed.service.feedStatus() } ?: feed.status }
+            val formatter = ArrivalFormatter(feeds.firstOrNull()?.status?.zone ?: deviceZone, strings, formats)
+            MapModel(CombinedStops(feeds), savedStops, formatter, scope, store = updateStore, now = now)
         } finally {
             showingMap = false
+        }
+        _state.update { it.copy(map = map, setup = null, screen = Screen.Map, feedForm = FeedForm(), feedSettings = emptyMap()) }
+        showScheduleAge()
+        onScheduleChanged()
+        map.load()
+        if (current.map === map) pendingStopId?.let { id ->
+            pendingStopId = null
+            map.open(id)
         }
     }
 
@@ -218,7 +264,7 @@ class AppModel(
      * the map is showing, else once it shows. Settings and Want More close.
      */
     fun openStop(stopId: String) {
-        _state.update { it.copy(settings = null, showsWantMore = false) }
+        _state.update { it.copy(feedSettings = emptyMap(), showsWantMore = false) }
         val map = current.map
         if (map == null || current.screen != Screen.Map) {
             pendingStopId = stopId
@@ -236,43 +282,41 @@ class AppModel(
      */
     suspend fun updateScheduleIfOld() {
         if (current.screen != Screen.Map) return
-        // Unreadable when the map showed: try again, or it'd never update.
-        if (feedStatus == null && canUpdateAutomatically) {
-            feedStatus = orNull { service.feedStatus() }
-        }
-        // Its last day may have passed since the map showed: say so even
-        // while an update is already under way.
         showScheduleAge()
-        val status = feedStatus
-        if (!canUpdateAutomatically || status == null) return
-        if (!ScheduleAge(status, now()).needsUpdate) return
-        val last = lastAutomaticUpdate
-        if (last != null && Duration.between(last, now()) < AUTOMATIC_UPDATE_INTERVAL) return
-        lastAutomaticUpdate = now()
-        // Settings' model, so opening Settings shows the update under way.
-        val settings = current.settings ?: lastSettings ?: makeSettings()
-        lastSettings = settings
-        settings.updateNow()
+        for (feed in feeds) {
+            if (feed.status == null) {
+                feed.status = orNull { feed.service.feedStatus() }
+                showScheduleAge()
+            }
+            if (current.screen != Screen.Map || current.isChangingAgency || feed !in feeds) return
+            val status = feed.status ?: continue
+            if (!ScheduleAge(status, now()).needsUpdate || lastSettings[feed.id]?.isUpdating == true) continue
+            val key = updateKey(feed.id)
+            val last = lastUpdates[key] ?: updateStore?.getLong(key)?.let(Instant::ofEpochMilli)
+            if (last != null && Duration.between(last, now()) < AUTOMATIC_UPDATE_INTERVAL) continue
+            lastUpdates[key] = now()
+            updateStore?.putLong(key, lastUpdates.getValue(key).toEpochMilli())
+            lastSettings.getOrPut(feed.id) { makeSettings(feed) }.updateNow()
+        }
     }
-
-    /** On the map, with no update or Change Agency under way. */
-    private val canUpdateAutomatically: Boolean
-        get() = current.screen == Screen.Map && !current.isChangingAgency && lastSettings?.isUpdating != true
 
     /** Warns on the map once the schedule has run out. */
     private fun showScheduleAge() {
-        val status = feedStatus ?: return
-        val age = ScheduleAge(status, now())
-        val day = age.lastServiceDay
-        current.map?.scheduleNote = if (age.hasEnded && day != null) {
-            strings.get(R.string.schedule_ran_out, formats.shortDay(day))
-        } else {
-            null
-        }
+        current.map?.scheduleNote = feeds.mapNotNull { feed ->
+            val age = ScheduleAge(feed.status ?: return@mapNotNull null, now())
+            val day = age.lastServiceDay ?: return@mapNotNull null
+            if (!age.hasEnded) return@mapNotNull null
+            val message = strings.get(R.string.schedule_ran_out, formats.shortDay(day))
+            if (feeds.size > 1 && feed.name != null) "${feed.name}: $message" else message
+        }.joinToString("\n").ifEmpty { null }
     }
 
     /** The rider's languages, most wanted first (BCP 47): what service alerts are shown in. */
-    fun setLanguages(tags: List<String>) = service.setLanguages(tags)
+    fun setLanguages(tags: List<String>) {
+        languages = tags
+        feeds.forEach { it.service.setLanguages(tags) }
+        pendingFeed?.service?.setLanguages(tags)
+    }
 
     /**
      * The rider chose another language (or clock setting): text already
@@ -283,35 +327,32 @@ class AppModel(
         onScheduleChanged()
         scope.launch {
             current.map?.refresh()
-            current.settings?.load()
+            current.feedSettings.values.forEach { it.load() }
         }
     }
 
     // Settings
 
     fun openSettings() {
-        _state.update { it.copy(problem = null) }
-        // Reopened as is while Update Now runs, or to show why it failed.
-        val last = lastSettings
-        if (last != null && (last.isUpdating || last.state.value.updateFailure != null)) {
-            _state.update { it.copy(settings = last) }
-            return
+        val settings = feeds.associate { feed ->
+            val last = lastSettings[feed.id]
+            val model = last?.takeIf { it.isUpdating || it.state.value.updateFailure != null } ?: makeSettings(feed)
+            lastSettings[feed.id] = model
+            feed.id to model
         }
-        val settings = makeSettings()
-        lastSettings = settings
-        _state.update { it.copy(settings = settings) }
+        _state.update { it.copy(problem = null, feedSettings = settings) }
     }
 
-    fun closeSettings() = _state.update { it.copy(settings = null) }
+    fun closeSettings() = _state.update { it.copy(feedSettings = emptyMap()) }
 
     fun setWantMore(shown: Boolean) = _state.update { it.copy(showsWantMore = shown) }
 
-    private fun makeSettings(): SettingsModel {
-        val settings = SettingsModel(service, strings, formats, now, deviceZone, visibility)
+    private fun makeSettings(feed: Feed): SettingsModel {
+        val settings = SettingsModel(feed.service, strings, formats, now, deviceZone, visibility)
         settings.onUpdated = {
             // Unreadable just now: keep the old one, so updates by itself
             // and the ran-out warning carry on.
-            orNull { service.feedStatus() }?.let { feedStatus = it }
+            orNull { feed.service.feedStatus() }?.let { feed.status = it }
             showScheduleAge()
             onScheduleChanged()
             current.map?.load()
@@ -320,35 +361,49 @@ class AppModel(
     }
 
     /** "Change Agency (Start Over)": deletes the schedule and saved stops. */
-    suspend fun changeAgency() {
-        if (current.isChangingAgency) return
+    suspend fun changeAgency() = removeFeed(feeds.single().id)
+
+    suspend fun removeFeed(id: String) {
+        val feed = feeds.find { it.id == id } ?: return
+        if (current.isChangingAgency || lastSettings.values.any { it.isUpdating }) return
         _state.update { it.copy(isChangingAgency = true, problem = null) }
         try {
             try {
-                service.reset()
+                feed.service.reset()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 // Failed before anything was gone: still set up, so say why
                 // and stay. Failed partway: the map can't work without its
                 // files, so finish starting over (setup clears what's left).
-                if (service.isSetUp()) {
+                if (feed.service.isSetUp()) {
                     // Its files may have changed even so.
                     onScheduleChanged()
                     _state.update { it.copy(problem = riderMessage(e, strings)) }
                     return
                 }
             }
+            feeds = feeds - feed
+            if (id.isNotEmpty()) {
+                feed.close()
+                feedFiles?.discard(id)
+            }
+            onFeedRemoved(id)
+            lastSettings.remove(id)
+            lastUpdates.remove(updateKey(id))
+            updateStore?.putLong(updateKey(id), null)
+            if (feeds.isNotEmpty()) {
+                savedStops.removeFeed(id)
+                showMap()
+                return
+            }
             savedStops.removeAll()
             // Starting over: the next agency opens on its whole area.
             current.map?.forgetPlace()
             updateStore?.putStringList(MapModel.LAST_REGION_KEY, null)
             onScheduleChanged()
-            lastSettings = null
-            feedConfig = null
-            feedStatus = null
             _state.update {
-                it.copy(settings = null, map = null, feedForm = FeedForm(), screen = Screen.Welcome)
+                it.copy(feedSettings = emptyMap(), map = null, feedForm = FeedForm(), screen = Screen.Welcome)
             }
         } finally {
             _state.update { it.copy(isChangingAgency = false) }

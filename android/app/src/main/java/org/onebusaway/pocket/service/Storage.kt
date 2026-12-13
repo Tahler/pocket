@@ -76,7 +76,12 @@ class SavedStops(private val store: KeyValueStore) {
         store.putStringList(KEY, next)
     }
 
-    /** Forgets every stop (Change Agency: the old stops mean nothing now). */
+    fun removeFeed(id: String) {
+        val remaining = _ids.value.filterNot { feedId(it) == id }
+        _ids.value = remaining
+        store.putStringList(KEY, remaining)
+    }
+
     fun removeAll() {
         _ids.value = emptyList()
         store.putStringList(KEY, null)

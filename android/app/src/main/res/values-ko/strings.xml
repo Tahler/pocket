@@ -154,6 +154,10 @@
     <string name="arrival_minutes">%1$s분</string>
     <string name="arrival_spoken">%1$s, %2$s행, %3$s, %4$s</string>
     <string name="settings_feed_header">피드</string>
+    <string name="add_feed">피드 추가</string>
+    <string name="remove_feed">피드 삭제</string>
+    <string name="remove_feed_message">이 시간표와 여기에 저장된 정류장을 휴대전화에서 삭제할까요?</string>
+    <string name="feed_installed">이미 지도에 추가된 피드입니다.</string>
     <string name="settings_your_agency">내 교통 기관</string>
     <string name="settings_realtime_not_checked">아직 실시간 정보를 확인하지 않았습니다</string>
     <string name="settings_realtime_working_just_now">실시간 작동 중 · 방금 가져옴</string>

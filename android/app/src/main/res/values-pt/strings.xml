@@ -164,6 +164,10 @@
     <string name="arrival_minutes">%1$s min</string>
     <string name="arrival_spoken">%1$s para %2$s, %3$s, %4$s</string>
     <string name="settings_feed_header">Feed</string>
+    <string name="add_feed">Adicionar feed</string>
+    <string name="remove_feed">Remover feed</string>
+    <string name="remove_feed_message">Remover estes horários e as respectivas paradas salvas do telefone?</string>
+    <string name="feed_installed">Este feed já está no seu mapa.</string>
     <string name="settings_your_agency">Sua empresa</string>
     <string name="settings_realtime_not_checked">Tempo real ainda não verificado</string>
     <string name="settings_realtime_working_just_now">Tempo real funcionando · obtido agora mesmo</string>

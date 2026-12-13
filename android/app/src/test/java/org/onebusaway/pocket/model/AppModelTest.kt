@@ -31,6 +31,96 @@ class AppModelTest {
 
     // Keeping the schedule current
 
+    @Test fun addingRailKeepsBusStopsAndRoutesEachRefreshToItsOwnFeed() = runTest {
+        service.isSetUp = true
+        service.savedConfig = SEATTLE_PRESET
+        service.arrivals["431"] = listOf(item(route = "E Line"))
+        saved.toggle("431")
+        val rail = FakePocketService(listOf(stop("431", "Pike Station")))
+        rail.arrivals["431"] = listOf(item(route = "1 Line"))
+        val app = AppModel(service, saved, XmlStrings, RiderFormats.US, modelScope(), now = { eveningInstant }, newService = { rail })
+        app.start()
+        app.openSettings()
+        app.showAgencies()
+        val agency = app.agencies("example", "CA").single()
+        rail.feedStatus = FakePocketService.status("Rail").copy(config = agency.config)
+        app.choose(agency)
+        advanceUntilIdle()
+        app.showMap()
+        val map = app.state.value.map!!
+        map.setQuery("Pike")
+        advanceUntilIdle()
+        val train = map.state.value.searchResults.single { it.name.contains("Rail") }
+        map.toggleSave(train.id)
+        advanceUntilIdle()
+        assertEquals(listOf("431", train.id), saved.ids.value)
+        assertEquals(listOf("E Line", "1 Line"), map.state.value.board.map { it.rows.single().route })
+        assertTrue(app.agencies("example", "CA").isEmpty())
+        service.failure = PocketException.Storage("offline")
+        rail.arrivals["431"] = listOf(item(route = "2 Line"))
+        map.refresh()
+        assertEquals("2 Line", map.state.value.board.last().rows.single().route)
+        assertFalse(map.state.value.board.first().isGone)
+        assertEquals(listOf("431"), rail.multiArrivalCalls.last())
+        app.removeFeed("")
+        assertEquals(listOf(train.id), saved.ids.value)
+        assertEquals("Pike Station", app.state.value.map!!.state.value.board.single().title)
+        assertTrue(rail.isSetUp)
+    }
+
+    @Test fun cancelingALateSecondImportOnlyResetsTheNewFeed() = runTest {
+        service.isSetUp = true
+        saved.toggle("431")
+        val gate = CompletableDeferred<Unit>()
+        val rail = FakePocketService()
+        rail.setupScript = { _, _ -> gate.await(); FakePocketService.status("Rail") }
+        val app = AppModel(service, saved, XmlStrings, RiderFormats.US, modelScope(), newService = { rail })
+        app.start()
+        app.showAgencies()
+        app.choose(app.agencies("example", "CA").single())
+        runCurrent()
+        app.cancelSetup()
+        app.backToWelcome()
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(Screen.Map, app.state.value.screen)
+        assertEquals(1, app.state.value.feedSettings.size)
+        assertEquals(1, rail.resets)
+        assertEquals(0, service.resets)
+        assertEquals(listOf("431"), saved.ids.value)
+    }
+
+    @Test fun failedSecondImportCanRetryAndAStaleFeedDoesNotBlockOtherUpdates() = runTest {
+        service.isSetUp = true
+        service.savedConfig = SEATTLE_PRESET
+        service.feedStatus = service.feedStatus.copy(importedAt = EVENING - 8 * 86_400)
+        val rail = FakePocketService()
+        val app = AppModel(service, saved, XmlStrings, RiderFormats.US, modelScope(), now = { eveningInstant }, newService = { rail })
+        app.start()
+        app.showAgencies()
+        app.showFeedForm()
+        val form = FeedForm(staticUrl = "https://example.org/rail.zip")
+        app.updateFeedForm(form)
+        rail.setupScript = { _, _ -> throw PocketException.NotAGtfsZip() }
+        assertTrue(app.submitFeeds())
+        advanceUntilIdle()
+        assertTrue(app.state.value.setup!!.phase is SetupModel.Phase.Failed)
+        assertTrue(service.isSetUp)
+        assertTrue(service.setupConfigs.isEmpty())
+        rail.feedStatus = service.feedStatus.copy(config = form.config!!, agencyName = "Rail")
+        rail.setupScript = { _, _ -> rail.feedStatus }
+        app.retrySetup()
+        advanceUntilIdle()
+        app.showMap()
+        service.setupScript = { _, _ -> throw PocketException.Offline("dns error") }
+        repeat(2) { app.updateScheduleIfOld() }
+        assertEquals(listOf(SEATTLE_PRESET), service.setupConfigs)
+        assertEquals(List(3) { form.config }, rail.setupConfigs)
+        app.openSettings()
+        assertTrue(app.state.value.feedSettings.getValue("").state.value.updateFailure != null)
+        assertTrue(service.isSetUp && rail.isSetUp)
+    }
+
     private suspend fun TestScope.appOnTheMap(importedDaysAgo: Long, lastServiceDate: Long? = 20270301, store: KeyValueStore? = null): AppModel {
         service.isSetUp = true
         service.savedConfig = SEATTLE_PRESET

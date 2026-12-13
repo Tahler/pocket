@@ -179,6 +179,10 @@
     <string name="arrival_minutes">%1$s د</string>
     <string name="arrival_spoken">%1$s إلى %2$s، %3$s، %4$s</string>
     <string name="settings_feed_header">مصدر البيانات</string>
+    <string name="add_feed">إضافة مصدر بيانات</string>
+    <string name="remove_feed">إزالة مصدر البيانات</string>
+    <string name="remove_feed_message">هل تريد إزالة هذا الجدول ومحطاته المحفوظة من هاتفك؟</string>
+    <string name="feed_installed">مصدر البيانات هذا موجود على خريطتك بالفعل.</string>
     <string name="settings_your_agency">هيئة النقل لديك</string>
     <string name="settings_realtime_not_checked">لم يتم التحقق من البيانات في الوقت الحقيقي بعد</string>
     <string name="settings_realtime_working_just_now">الوقت الحقيقي يعمل · تم الجلب للتو</string>

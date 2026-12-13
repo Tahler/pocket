@@ -9,12 +9,15 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -46,10 +49,21 @@ fun RootScreen(app: AppModel) {
             Screen.Agencies -> FindAgencyScreen(app)
             Screen.Feeds -> FeedFormScreen(app, state.feedForm, state.showsFeedErrors)
             Screen.Building -> state.setup?.let { BuildingScreen(app, it) }
-            Screen.Map -> state.map?.let { MapScreen(app, it) }
+            Screen.Map -> state.map?.let { map -> key(map) { MapScreen(app, map) } }
         }
     }
-    state.settings?.let { SettingsScreen(app, it) }
+    if (state.feedSettings.isNotEmpty()) SettingsScreen(app, state.feedSettings)
+    if (state.screen == Screen.Feeds || state.screen == Screen.Agencies) {
+        state.problem?.let { message ->
+            AlertDialog(
+                onDismissRequest = app::dismissProblem,
+                text = { Text(message) },
+                confirmButton = {
+                    TextButton(onClick = app::dismissProblem) { Text(stringResource(android.R.string.ok)) }
+                },
+            )
+        }
+    }
     if (state.showsWantMore) {
         WantMoreScreen(isSeattle = app.isSeattle) { app.setWantMore(false) }
     }

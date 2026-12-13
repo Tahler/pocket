@@ -5,7 +5,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
-import org.onebusaway.pocket.core.Pocket
 import org.onebusaway.pocket.core.setHttpTransport
 import org.onebusaway.pocket.model.AppModel
 import org.onebusaway.pocket.model.ResourceStrings
@@ -14,7 +13,7 @@ import org.onebusaway.pocket.model.riderMessage
 import org.onebusaway.pocket.net.AndroidHttpTransport
 import org.onebusaway.pocket.service.ActivityVisibility
 import org.onebusaway.pocket.service.DemoPocketService
-import org.onebusaway.pocket.service.LivePocketService
+import org.onebusaway.pocket.service.FeedFiles
 import org.onebusaway.pocket.service.MemoryStore
 import org.onebusaway.pocket.service.SavedStops
 import org.onebusaway.pocket.service.SharedPreferencesStore
@@ -51,13 +50,12 @@ class PocketApplication : Application() {
         app?.let { return it }
         val strings = ResourceStrings(this)
         val made = runCatching {
-            val (service, savedStops, updates) = if (demo) {
+            val files = if (demo) null else FeedFiles(filesDir.resolve("pocket"))
+            val (service, savedStops, updates) = if (files == null) {
                 Triple(DemoPocketService(), SavedStops(MemoryStore()), null)
             } else {
-                val root = filesDir.resolve("pocket")
-                val pocket = Pocket.withDirectories(root.resolve("work").path, root.resolve("shared").path)
                 Triple(
-                    LivePocketService(pocket),
+                    files.open(""),
                     SavedStops(SharedPreferencesStore(this, WidgetData.SAVED_STOPS)),
                     SharedPreferencesStore(this, "updates"),
                 )
@@ -68,7 +66,9 @@ class PocketApplication : Application() {
             }
             AppModel(
                 service, savedStops, strings, RiderFormats.device(this), scope,
-                visibility = visibility, updateStore = updates,
+                visibility = visibility, updateStore = updates, feedFiles = files,
+                newService = { files?.open(it) ?: DemoPocketService() },
+                onFeedRemoved = { if (!demo) WidgetData.feedRemoved(this, it) },
                 onScheduleChanged = { if (!demo) WidgetRefresh.now(this) },
             ).also { model -> scope.launch { model.start() } }
         }.recoverCatching { throw StartupException(riderMessage(it, strings)) }

@@ -34,10 +34,11 @@ class SettingsModel(
         val problem: String? = null,
         /** The update in progress, if any. */
         val update: SetupModel? = null,
+        val preparing: Boolean = false,
         /** Why the last update failed. */
         val updateFailure: String? = null,
     ) {
-        val isUpdating: Boolean get() = update != null
+        val isUpdating: Boolean get() = preparing || update != null
     }
 
     private val _state = MutableStateFlow(State())
@@ -74,12 +75,11 @@ class SettingsModel(
     /** Downloads the schedule again with the saved links. */
     suspend fun updateNow() {
         if (isUpdating) return
-        val config = orNull { service.savedConfig() } ?: return
-        // Checked again after the wait: a second tap may have started one.
-        if (isUpdating) return
-        val setup = SetupModel(config, service, strings, formats, visibility)
-        _state.update { it.copy(update = setup, updateFailure = null) }
+        _state.update { it.copy(preparing = true) }
         try {
+            val config = orNull { service.savedConfig() } ?: return
+            val setup = SetupModel(config, service, strings, formats, visibility)
+            _state.update { it.copy(update = setup, updateFailure = null, preparing = false) }
             setup.run()
             when (val phase = setup.phase) {
                 is SetupModel.Phase.Failed -> _state.update { it.copy(updateFailure = phase.message) }
@@ -87,7 +87,7 @@ class SettingsModel(
                 else -> {}
             }
         } finally {
-            _state.update { it.copy(update = null) }
+            _state.update { it.copy(update = null, preparing = false) }
         }
         load()
     }
